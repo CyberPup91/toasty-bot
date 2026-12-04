@@ -251,3 +251,7 @@ def record_auto_shoutout(stream_id: str, username: str):
         ON CONFLICT(stream_id, username) DO NOTHING
     """, (stream_id, username.lower(), int(time.time())))
     conn.commit()
+
+def get_all_custom_commands() -> list[tuple[str, str]]:
+    cursor.execute("SELECT name, response FROM custom_commands ORDER BY name ASC")
+    return cursor.fetchall()

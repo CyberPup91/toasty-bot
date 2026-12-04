@@ -16,6 +16,7 @@ from bot.eventsub import (
     bot_whisper_eventsub_listener,
     stream_monitor_loop,
 )
+from bot.web import start_web_server
 
 
 async def run():
@@ -35,6 +36,8 @@ async def run():
         print(f"[STREAM] Currently live. Stream ID: {current_stream_id}")
     else:
         print("[STREAM] Channel is currently offline.")
+
+    web_runner = await start_web_server()
 
     print(f"[IRC] Connecting to Twitch IRC for #{config.TARGET_CHANNEL}...")
     reader, writer = await asyncio.open_connection("irc.chat.twitch.tv", 6667)
@@ -125,6 +128,9 @@ async def run():
             )
         except Exception:
             pass
+
+        if web_runner is not None:
+            await web_runner.cleanup()
 
         writer.close()
         try:
