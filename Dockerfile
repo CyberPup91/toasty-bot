@@ -12,5 +12,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY toasty_bot.py .
 COPY redeems.yaml .
+COPY bot/ ./bot/
 
 CMD ["python", "toasty_bot.py"]
