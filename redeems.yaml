@@ -59,6 +59,9 @@ triggers:
   - label: "Misting"
     pattern: '\b(water\s*)?mist(ing|s|er)?\b|\bspray(ing|s)?\b'
 
+  - label: "Water Globes"
+    pattern: '\b(water\s*globes?|blub(s|bing)?(\s+blubs?)?)\b'
+
   # 1. Matches "good <word>" or "goodest <word>" (captures any word after "good")
   - pattern: '\bgood(?:est)?\s+(?P<word>[a-z''-]+)'
     label: "Good {word}"
