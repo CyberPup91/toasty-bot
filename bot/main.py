@@ -1,20 +1,19 @@
 import asyncio
 
-from bot import config
-from bot import db
-from bot.auth import validate_or_refresh_token, init_global_twitch_ids
+from bot import config, db
+from bot.auth import init_global_twitch_ids, validate_or_refresh_token
+from bot.commands import handle_command_logic, parse_tags
+from bot.eventsub import (
+    bot_whisper_eventsub_listener,
+    eventsub_listener,
+    stream_monitor_loop,
+)
 from bot.rewards import pause_startup_reward
 from bot.twitch_api import (
     get_current_stream,
     get_stream_info,
     send_announcement,
     send_chat_as_bot,
-)
-from bot.commands import parse_tags, handle_command_logic
-from bot.eventsub import (
-    eventsub_listener,
-    bot_whisper_eventsub_listener,
-    stream_monitor_loop,
 )
 from bot.web import start_web_server
 
@@ -42,11 +41,7 @@ async def run():
     print(f"[IRC] Connecting to Twitch IRC for #{config.TARGET_CHANNEL}...")
     reader, writer = await asyncio.open_connection("irc.chat.twitch.tv", 6667)
 
-    writer.write(
-        b"CAP REQ :twitch.tv/tags "
-        b"twitch.tv/commands "
-        b"twitch.tv/membership\r\n"
-    )
+    writer.write(b"CAP REQ :twitch.tv/tags twitch.tv/commands twitch.tv/membership\r\n")
     writer.write(f"PASS oauth:{clean_token}\r\n".encode())
     writer.write(f"NICK {config.BOT_NICK}\r\n".encode())
     writer.write(f"JOIN #{config.TARGET_CHANNEL}\r\n".encode())
@@ -81,7 +76,9 @@ async def run():
 
                 sender_login = ""
                 if "!" in line:
-                    sender_login = line.split("!", 1)[0].lstrip("@").split(":")[-1].lower()
+                    sender_login = (
+                        line.split("!", 1)[0].lstrip("@").split(":")[-1].lower()
+                    )
 
                 sender = tags.get("display-name") or sender_login or "Unknown"
                 if not sender_login:
@@ -96,10 +93,16 @@ async def run():
 
                 # Auto-Shoutout Friends Check (local chat only)
                 active_stream_id = db.get_current_stream_id()
-                if is_local_chat and active_stream_id and db.is_auto_so_friend(sender_login):
+                if (
+                    is_local_chat
+                    and active_stream_id
+                    and db.is_auto_so_friend(sender_login)
+                ):
                     if not db.has_been_auto_shouted_out(active_stream_id, sender_login):
                         db.record_auto_shoutout(active_stream_id, sender_login)
-                        print(f"[AUTO-SO] Triggered automatic shoutout for friend: {sender} ({sender_login})")
+                        print(
+                            f"[AUTO-SO] Triggered automatic shoutout for friend: {sender} ({sender_login})"
+                        )
 
                         _, game_name, bio = await get_stream_info(sender_login)
                         clean_bio = f" Bio: {bio[:160]}..." if bio else ""

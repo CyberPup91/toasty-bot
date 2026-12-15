@@ -1,16 +1,16 @@
+import asyncio
 import re
 import time
-import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 import aiohttp
 
-from bot import config
-from bot import db
+from bot import config, db
 from bot.auth import get_valid_token
 from bot.twitch_api import (
+    get_channel_chat_modes,
     get_current_stream,
     get_stream_info,
-    get_channel_chat_modes,
     send_chat_as_bot,
 )
 
@@ -51,7 +51,9 @@ def get_formatted_raiders() -> str | None:
     return " | ".join(formatted)
 
 
-async def send_raiders_message(writer=None, notify_if_empty: bool = True, reply_fn=None):
+async def send_raiders_message(
+    writer=None, notify_if_empty: bool = True, reply_fn=None
+):
     raiders_list = get_formatted_raiders()
     if not raiders_list:
         if notify_if_empty:
@@ -60,7 +62,9 @@ async def send_raiders_message(writer=None, notify_if_empty: bool = True, reply_
             )
         return
 
-    full_msg = f"Huge thanks to tonight's raiders! Check out their channels: {raiders_list}"
+    full_msg = (
+        f"Huge thanks to tonight's raiders! Check out their channels: {raiders_list}"
+    )
     if reply_fn is not None and len(full_msg) > 490:
         for idx in range(0, len(full_msg), 490):
             if idx > 0:
@@ -127,14 +131,20 @@ async def log_raid_to_google_sheet(raider_name: str, viewers: int, notes: str = 
                 if resp.status in (200, 302, 303) and (
                     "Your response has been recorded" in body or "freebird" in body
                 ):
-                    print(f"[GOOGLE SHEET SUCCESS] Logged raid from @{raider_name} ({viewers} viewers)")
+                    print(
+                        f"[GOOGLE SHEET SUCCESS] Logged raid from @{raider_name} ({viewers} viewers)"
+                    )
                 else:
-                    print(f"[GOOGLE SHEET ERROR] Incoming raid log submission rejected (HTTP {resp.status}).")
+                    print(
+                        f"[GOOGLE SHEET ERROR] Incoming raid log submission rejected (HTTP {resp.status})."
+                    )
     except Exception as e:
         print(f"[GOOGLE SHEET EXCEPTION] {e}")
 
 
-async def log_outgoing_raid_to_google_sheet(target_name: str, viewers: int, notes: str = ""):
+async def log_outgoing_raid_to_google_sheet(
+    target_name: str, viewers: int, notes: str = ""
+):
     if not config.GOOGLE_FORM_ID_OUT or not config.FORM_ENTRY_OUT_TARGET:
         return
 
@@ -163,9 +173,13 @@ async def log_outgoing_raid_to_google_sheet(target_name: str, viewers: int, note
                 if resp.status in (200, 302, 303) and (
                     "Your response has been recorded" in body or "freebird" in body
                 ):
-                    print(f"[GOOGLE SHEET SUCCESS] Logged outgoing raid to @{target_name} ({viewers} viewers)")
+                    print(
+                        f"[GOOGLE SHEET SUCCESS] Logged outgoing raid to @{target_name} ({viewers} viewers)"
+                    )
                 else:
-                    print(f"[GOOGLE SHEET ERROR] Outgoing raid log submission rejected (HTTP {resp.status}).")
+                    print(
+                        f"[GOOGLE SHEET ERROR] Outgoing raid log submission rejected (HTTP {resp.status})."
+                    )
     except Exception as e:
         print(f"[GOOGLE SHEET EXCEPTION] Outgoing raid log error: {e}")
 
@@ -196,8 +210,8 @@ def format_stream_uptime(started_at: str | None) -> str:
     if not started_at:
         return "unknown uptime"
     try:
-        start_dt = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
-        total_mins = max(0, int((datetime.now(timezone.utc) - start_dt).total_seconds() // 60))
+        start_dt = datetime.fromisoformat(started_at)
+        total_mins = max(0, int((datetime.now(UTC) - start_dt).total_seconds() // 60))
         hours, mins = divmod(total_mins, 60)
         if hours > 0:
             return f"{hours}h {mins}m"
@@ -358,7 +372,9 @@ async def check_raid_target_status(raw_target: str) -> str:
         if target_game.lower() == host_game.lower():
             cat_status = f"SAME category ({target_game})"
         else:
-            cat_status = f"DIFFERENT category (theirs: {target_game} | ours: {host_game})"
+            cat_status = (
+                f"DIFFERENT category (theirs: {target_game} | ours: {host_game})"
+            )
     else:
         cat_status = f"Category: {target_game}"
 

@@ -1,0 +1,10 @@
+line-length = 100
+
+[lint]
+ignore = [
+    "BLE001",  # Intentional broad exception catches in bot network/WS loops
+    "S110",    # Intentional try/except/pass during shutdown cleanup
+    "SIM117",  # Nested async with blocks for aiohttp sessions are cleaner
+    "SIM102",  # Keep multi-condition if blocks readable
+    "B023",    # _whisper_reply is awaited synchronously inside the loop
+]

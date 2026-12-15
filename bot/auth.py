@@ -1,6 +1,8 @@
 import json
 import time
+
 import aiohttp
+
 from bot import config
 
 TOKEN_EXPIRES_AT = 0
@@ -14,7 +16,11 @@ async def get_app_access_token(force_refresh: bool = False) -> str | None:
     """Returns a cached App Access Token, refreshing only if missing or within 5 minutes of expiry."""
     global APP_ACCESS_TOKEN, APP_TOKEN_EXPIRES_AT
 
-    if not force_refresh and APP_ACCESS_TOKEN and time.time() < (APP_TOKEN_EXPIRES_AT - 300):
+    if (
+        not force_refresh
+        and APP_ACCESS_TOKEN
+        and time.time() < (APP_TOKEN_EXPIRES_AT - 300)
+    ):
         return APP_ACCESS_TOKEN
 
     url = "https://id.twitch.tv/oauth2/token"
@@ -96,7 +102,9 @@ async def validate_or_refresh_token() -> str | None:
                 data = await resp.json()
                 expires_in = data.get("expires_in", 14400)
                 if expires_in < 180:
-                    print(f"[AUTH] BOT_TOKEN expires in {expires_in}s; refreshing now...")
+                    print(
+                        f"[AUTH] BOT_TOKEN expires in {expires_in}s; refreshing now..."
+                    )
                     return await refresh_oauth_token()
 
                 TOKEN_EXPIRES_AT = time.time() + expires_in
@@ -112,7 +120,9 @@ async def validate_or_refresh_token() -> str | None:
 async def get_valid_token() -> str | None:
     """Returns a valid bot OAuth token. Refreshes proactively 3 minutes before expiration."""
     if not config.BOT_TOKEN or time.time() >= (TOKEN_EXPIRES_AT - 180):
-        print("[AUTH] Bot token missing or expiring within 3 minutes. Validating/Refreshing...")
+        print(
+            "[AUTH] Bot token missing or expiring within 3 minutes. Validating/Refreshing..."
+        )
         return await validate_or_refresh_token()
 
     return config.BOT_TOKEN
@@ -123,7 +133,9 @@ async def refresh_broadcaster_token() -> str | None:
     global BROADCASTER_TOKEN_EXPIRES_AT
 
     if not config.BROADCASTER_REFRESH_TOKEN:
-        print("[AUTH WARNING] No BROADCASTER_REFRESH_TOKEN configured; redemption tracking disabled.")
+        print(
+            "[AUTH WARNING] No BROADCASTER_REFRESH_TOKEN configured; redemption tracking disabled."
+        )
         return None
 
     headers = {
@@ -141,13 +153,21 @@ async def refresh_broadcaster_token() -> str | None:
                 try:
                     data = json.loads(body)
                 except Exception as e:
-                    print(f"[AUTH ERROR] Failed to parse TTG refresh response: {e} | body={body}")
+                    print(
+                        f"[AUTH ERROR] Failed to parse TTG refresh response: {e} | body={body}"
+                    )
                     return None
 
-                payload_data = data.get("data") if isinstance(data.get("data"), dict) else data
-                new_access = payload_data.get("access_token") or payload_data.get("token")
+                payload_data = (
+                    data.get("data") if isinstance(data.get("data"), dict) else data
+                )
+                new_access = payload_data.get("access_token") or payload_data.get(
+                    "token"
+                )
                 if not new_access:
-                    print(f"[AUTH ERROR] TTG refresh 200 but no access token found: {body}")
+                    print(
+                        f"[AUTH ERROR] TTG refresh 200 but no access token found: {body}"
+                    )
                     return None
 
                 config.BROADCASTER_TOKEN = new_access
@@ -160,7 +180,9 @@ async def refresh_broadcaster_token() -> str | None:
 
                 config.update_env_file("BROADCASTER_TOKEN", config.BROADCASTER_TOKEN)
                 if new_refresh:
-                    config.update_env_file("BROADCASTER_REFRESH_TOKEN", config.BROADCASTER_REFRESH_TOKEN)
+                    config.update_env_file(
+                        "BROADCASTER_REFRESH_TOKEN", config.BROADCASTER_REFRESH_TOKEN
+                    )
 
                 print(
                     f"[AUTH] Successfully refreshed BROADCASTER_TOKEN via TTG! "
@@ -168,7 +190,9 @@ async def refresh_broadcaster_token() -> str | None:
                 )
                 return config.BROADCASTER_TOKEN
 
-            print(f"[AUTH ERROR] TTG broadcaster token refresh failed ({resp.status}): {body}")
+            print(
+                f"[AUTH ERROR] TTG broadcaster token refresh failed ({resp.status}): {body}"
+            )
             return None
 
 
@@ -193,13 +217,22 @@ async def validate_or_refresh_broadcaster_token() -> str | None:
                 expires_in = data.get("expires_in", 14400)
                 detected_client_id = (data.get("client_id") or "").strip()
 
-                if detected_client_id and detected_client_id != config.BROADCASTER_CLIENT_ID:
+                if (
+                    detected_client_id
+                    and detected_client_id != config.BROADCASTER_CLIENT_ID
+                ):
                     config.BROADCASTER_CLIENT_ID = detected_client_id
-                    config.update_env_file("BROADCASTER_CLIENT_ID", config.BROADCASTER_CLIENT_ID)
-                    print(f"[AUTH] Detected BROADCASTER_CLIENT_ID: {config.BROADCASTER_CLIENT_ID}")
+                    config.update_env_file(
+                        "BROADCASTER_CLIENT_ID", config.BROADCASTER_CLIENT_ID
+                    )
+                    print(
+                        f"[AUTH] Detected BROADCASTER_CLIENT_ID: {config.BROADCASTER_CLIENT_ID}"
+                    )
 
                 if expires_in < 180:
-                    print(f"[AUTH] BROADCASTER_TOKEN expires in {expires_in}s; refreshing now...")
+                    print(
+                        f"[AUTH] BROADCASTER_TOKEN expires in {expires_in}s; refreshing now..."
+                    )
                     refreshed = await refresh_broadcaster_token()
                     if refreshed and not config.BROADCASTER_CLIENT_ID:
                         return await validate_or_refresh_broadcaster_token()
@@ -220,8 +253,12 @@ async def validate_or_refresh_broadcaster_token() -> str | None:
 
 async def get_valid_broadcaster_token() -> str | None:
     """Returns a valid broadcaster OAuth token (without 'oauth:' prefix), refreshing within 3 minutes of expiry."""
-    if not config.BROADCASTER_TOKEN or time.time() >= (BROADCASTER_TOKEN_EXPIRES_AT - 180):
-        print("[AUTH] Broadcaster token missing or expiring within 3 minutes. Validating/Refreshing...")
+    if not config.BROADCASTER_TOKEN or time.time() >= (
+        BROADCASTER_TOKEN_EXPIRES_AT - 180
+    ):
+        print(
+            "[AUTH] Broadcaster token missing or expiring within 3 minutes. Validating/Refreshing..."
+        )
         await validate_or_refresh_broadcaster_token()
 
     if not config.BROADCASTER_TOKEN:
@@ -250,8 +287,7 @@ async def fetch_user_ids_by_login(logins: list[str]) -> dict[str, str]:
             if resp.status == 200:
                 data = await resp.json()
                 return {
-                    user["login"].lower(): user["id"]
-                    for user in data.get("data", [])
+                    user["login"].lower(): user["id"] for user in data.get("data", [])
                 }
 
             body = await resp.text()
@@ -261,7 +297,9 @@ async def fetch_user_ids_by_login(logins: list[str]) -> dict[str, str]:
 
 async def init_global_twitch_ids():
     """Resolves and sets global BROADCASTER_USER_ID and BOT_USER_ID from logins."""
-    print(f"[INIT] Resolving Twitch IDs for '{config.TARGET_CHANNEL}' and '{config.BOT_NICK}'...")
+    print(
+        f"[INIT] Resolving Twitch IDs for '{config.TARGET_CHANNEL}' and '{config.BOT_NICK}'..."
+    )
 
     id_map = await fetch_user_ids_by_login([config.TARGET_CHANNEL, config.BOT_NICK])
 
@@ -275,5 +313,7 @@ async def init_global_twitch_ids():
         )
 
     print("[INIT] Twitch IDs Resolved successfully!")
-    print(f"       -> Broadcaster ({config.TARGET_CHANNEL}): {config.BROADCASTER_USER_ID}")
+    print(
+        f"       -> Broadcaster ({config.TARGET_CHANNEL}): {config.BROADCASTER_USER_ID}"
+    )
     print(f"       -> Bot ({config.BOT_NICK}): {config.BOT_USER_ID}")

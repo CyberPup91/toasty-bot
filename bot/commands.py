@@ -1,27 +1,29 @@
-import time
-import shlex
 import asyncio
+import shlex
+import time
 
-from bot import config
-from bot import db
-from bot.redeems import redeem_config
+from bot import config, db
+from bot.raids import send_discord_raiders_webhook, send_raiders_message
+from bot.redeems import (
+    format_duration_compact,
+    redeem_config,
+)
+from bot.rewards import (
+    clone_custom_reward,
+    create_custom_reward,
+    delete_custom_reward,
+    find_custom_reward,
+    list_manageable_rewards,
+    parse_reward_kv_args,
+    reset_reward_stream_limit,
+    update_custom_reward,
+)
 from bot.twitch_api import (
     get_stream_info,
     send_announcement,
-    send_native_shoutout,
     send_chat_as_bot,
+    send_native_shoutout,
 )
-from bot.rewards import (
-    find_custom_reward,
-    create_custom_reward,
-    clone_custom_reward,
-    update_custom_reward,
-    delete_custom_reward,
-    list_manageable_rewards,
-    reset_reward_stream_limit,
-    parse_reward_kv_args,
-)
-from bot.raids import send_raiders_message, send_discord_raiders_webhook
 
 TIMER_USAGE_COOLDOWN = 4
 _last_timer_usage_sent = 0.0
@@ -37,7 +39,9 @@ def parse_tags(tag_str: str) -> dict:
     return tags
 
 
-async def handle_command_logic(writer, sender: str, message_text: str, tags: dict, reply_fn=None):
+async def handle_command_logic(
+    writer, sender: str, message_text: str, tags: dict, reply_fn=None
+):
     global _last_timer_usage_sent
 
     content = message_text.strip()
@@ -51,13 +55,13 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
     # Allow $redeem as an alias for $reward
     if cmd_trigger == "redeem":
         cmd_trigger = "reward"
-        content = "$reward" + content[len("$redeem"):]
+        content = "$reward" + content[len("$redeem") :]
 
     # --------------------------------------------------------
     # $reloadredeems (Hot-reload redeems.yaml)
     # --------------------------------------------------------
     if cmd_trigger == "reloadredeems":
-        if not config.is_privileged_user(sender, tags):
+        if not config.is_allowed_to_manage_redeems(sender):
             return
 
         try:
@@ -82,7 +86,7 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             return
 
         sender_key = sender.lower().lstrip("@")
-        raw_arg_str = content[len("$reward"):].strip()
+        raw_arg_str = content[len("$reward") :].strip()
 
         if not raw_arg_str:
             await send_chat_as_bot(
@@ -122,7 +126,11 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
 
             entries = []
             for r in owned:
-                state = "paused" if r.get("is_paused") else ("enabled" if r.get("is_enabled") else "disabled")
+                state = (
+                    "paused"
+                    if r.get("is_paused")
+                    else ("enabled" if r.get("is_enabled") else "disabled")
+                )
                 entries.append(f"{r['title'].strip()} ({r['cost']} pts, {state})")
             await send_chat_as_bot(
                 f"Bot-owned rewards: {' | '.join(entries)}"[:480],
@@ -134,7 +142,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
         if sub == "info":
             if not rest:
                 await send_chat_as_bot(
-                    'Usage: $reward info "Reward Title"', writer=writer, reply_fn=reply_fn
+                    'Usage: $reward info "Reward Title"',
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -142,7 +152,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             r = await find_custom_reward(title)
             if not r:
                 await send_chat_as_bot(
-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
+                    f"No reward found matching '{title}'.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -150,9 +162,17 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             u_lim = r.get("max_per_user_per_stream_setting") or {}
             cd = r.get("global_cooldown_setting") or {}
 
-            stream_str = str(s_lim["max_per_stream"]) if s_lim.get("is_enabled") else "off"
-            user_str = str(u_lim["max_per_user_per_stream"]) if u_lim.get("is_enabled") else "off"
-            cd_str = f"{cd['global_cooldown_seconds']}s" if cd.get("is_enabled") else "off"
+            stream_str = (
+                str(s_lim["max_per_stream"]) if s_lim.get("is_enabled") else "off"
+            )
+            user_str = (
+                str(u_lim["max_per_user_per_stream"])
+                if u_lim.get("is_enabled")
+                else "off"
+            )
+            cd_str = (
+                f"{cd['global_cooldown_seconds']}s" if cd.get("is_enabled") else "off"
+            )
 
             summary = (
                 f"'{r['title'].strip()}': cost={r['cost']}, enabled={r.get('is_enabled')}, "
@@ -167,7 +187,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             pending = config.PENDING_REWARD_ACTIONS.pop(sender_key, None)
             if not pending:
                 await send_chat_as_bot(
-                    "No pending reward action to confirm.", writer=writer, reply_fn=reply_fn
+                    "No pending reward action to confirm.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -183,15 +205,21 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             if action == "create":
                 _, msg = await create_custom_reward(pending["payload"])
             elif action == "clone":
-                _, msg = await clone_custom_reward(pending["title"], suffix=pending["suffix"])
+                _, msg = await clone_custom_reward(
+                    pending["title"], suffix=pending["suffix"]
+                )
             elif action == "edit":
-                _, msg = await update_custom_reward(pending["reward_id"], pending["title"], pending["updates"])
+                _, msg = await update_custom_reward(
+                    pending["reward_id"], pending["title"], pending["updates"]
+                )
             elif action == "reset":
                 _, msg = await reset_reward_stream_limit(
                     pending["reward_id"], pending["title"], pending["max_per_stream"]
                 )
             elif action == "delete":
-                _, msg = await delete_custom_reward(pending["reward_id"], pending["title"])
+                _, msg = await delete_custom_reward(
+                    pending["reward_id"], pending["title"]
+                )
             else:
                 msg = "Unknown staged action."
 
@@ -205,7 +233,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
                 )
             else:
                 await send_chat_as_bot(
-                    "No pending reward action to cancel.", writer=writer, reply_fn=reply_fn
+                    "No pending reward action to cancel.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
             return
 
@@ -222,7 +252,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             try:
                 opts = parse_reward_kv_args(rest[1:])
             except ValueError as e:
-                await send_chat_as_bot(f"Invalid option: {e}", writer=writer, reply_fn=reply_fn)
+                await send_chat_as_bot(
+                    f"Invalid option: {e}", writer=writer, reply_fn=reply_fn
+                )
                 return
 
             if "cost" not in opts:
@@ -248,7 +280,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
         elif sub == "clone":
             if not rest:
                 await send_chat_as_bot(
-                    'Usage: $reward clone "Existing Reward Title"', writer=writer, reply_fn=reply_fn
+                    'Usage: $reward clone "Existing Reward Title"',
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -288,14 +322,18 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             existing = await find_custom_reward(title)
             if not existing:
                 await send_chat_as_bot(
-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
+                    f"No reward found matching '{title}'.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
             try:
                 updates = parse_reward_kv_args(rest[1:])
             except ValueError as e:
-                await send_chat_as_bot(f"Invalid option: {e}", writer=writer, reply_fn=reply_fn)
+                await send_chat_as_bot(
+                    f"Invalid option: {e}", writer=writer, reply_fn=reply_fn
+                )
                 return
 
             if not updates:
@@ -323,7 +361,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
         elif sub == "reset":
             if not rest:
                 await send_chat_as_bot(
-                    'Usage: $reward reset "Reward Title"', writer=writer, reply_fn=reply_fn
+                    'Usage: $reward reset "Reward Title"',
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -331,7 +371,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             existing = await find_custom_reward(title)
             if not existing:
                 await send_chat_as_bot(
-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
+                    f"No reward found matching '{title}'.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -361,7 +403,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
         elif sub == "delete":
             if not rest:
                 await send_chat_as_bot(
-                    'Usage: $reward delete "Reward Title"', writer=writer, reply_fn=reply_fn
+                    'Usage: $reward delete "Reward Title"',
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -369,7 +413,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             existing = await find_custom_reward(title)
             if not existing:
                 await send_chat_as_bot(
-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
+                    f"No reward found matching '{title}'.",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
@@ -468,6 +514,63 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             await send_native_shoutout(target_id)
 
     # --------------------------------------------------------
+    # $queue [pop|clear]
+    # --------------------------------------------------------
+    elif cmd_trigger in ("queue", "q"):
+        sub = args[0].lower() if args else ""
+
+        if sub in ("clear", "reset"):
+            if not config.is_privileged_user(sender, tags):
+                return
+            removed = db.clear_redemption_queue()
+            await send_chat_as_bot(
+                f"Cleared {removed} item(s) from the redeem queue.",
+                writer=writer,
+                reply_fn=reply_fn,
+            )
+            return
+
+        if sub in ("pop", "next", "skip"):
+            if not config.is_privileged_user(sender, tags):
+                return
+            popped = db.pop_oldest_queued_redemption()
+            if not popped:
+                await send_chat_as_bot(
+                    "Redeem queue is already empty.", writer=writer, reply_fn=reply_fn
+                )
+            else:
+                _, popped_user, popped_label = popped
+                await send_chat_as_bot(
+                    f"Removed oldest queued redeem: {popped_user} — {popped_label}.",
+                    writer=writer,
+                    reply_fn=reply_fn,
+                )
+            return
+
+        items = db.get_redemption_queue()
+        if not items:
+            await send_chat_as_bot(
+                "Redeem queue is currently empty!", writer=writer, reply_fn=reply_fn
+            )
+            return
+
+        total_seconds = sum(row[4] for row in items)
+        total_str = (
+            f", ~{format_duration_compact(total_seconds)} total"
+            if total_seconds > 0
+            else ""
+        )
+
+        preview_items = []
+        for idx, (_, _, u_name, label, dur_sec) in enumerate(items[:5], start=1):
+            dur_tag = f" ({format_duration_compact(dur_sec)})" if dur_sec > 0 else ""
+            preview_items.append(f"{idx}. {u_name} — {label}{dur_tag}")
+
+        extra = f" (+{len(items) - 5} more)" if len(items) > 5 else ""
+        msg = f"Queue ({len(items)} total{total_str}): {' | '.join(preview_items)}{extra}"
+        await send_chat_as_bot(msg[:480], writer=writer, reply_fn=reply_fn)
+
+    # --------------------------------------------------------
     # $autoso
     # --------------------------------------------------------
     elif cmd_trigger == "autoso":
@@ -476,7 +579,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
 
         if not args:
             await send_chat_as_bot(
-                "Usage: $autoso <add|del|list> [@username]", writer=writer, reply_fn=reply_fn
+                "Usage: $autoso <add|del|list> [@username]",
+                writer=writer,
+                reply_fn=reply_fn,
             )
             return
 
@@ -550,7 +655,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
                 )
             else:
                 await send_chat_as_bot(
-                    f"Custom commands: {', '.join(cmds)}", writer=writer, reply_fn=reply_fn
+                    f"Custom commands: {', '.join(cmds)}",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
 
         elif subaction in ["add", "edit"]:
@@ -591,3 +698,4 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
         response = db.get_custom_command(cmd_trigger)
         if response:
             await send_chat_as_bot(response, writer=writer, reply_fn=reply_fn)
+            

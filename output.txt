@@ -1,0 +1,2678 @@
+diff --git a/bot/auth.py b/bot/auth.py
+index 5fdb2ba..e45ec1f 100644
+--- a/bot/auth.py
++++ b/bot/auth.py
+@@ -1,6 +1,8 @@
+ import json
+ import time
++
+ import aiohttp
++
+ from bot import config
+ 
+ TOKEN_EXPIRES_AT = 0
+@@ -14,7 +16,11 @@ async def get_app_access_token(force_refresh: bool = False) -> str | None:
+     """Returns a cached App Access Token, refreshing only if missing or within 5 minutes of expiry."""
+     global APP_ACCESS_TOKEN, APP_TOKEN_EXPIRES_AT
+ 
+-    if not force_refresh and APP_ACCESS_TOKEN and time.time() < (APP_TOKEN_EXPIRES_AT - 300):
++    if (
++        not force_refresh
++        and APP_ACCESS_TOKEN
++        and time.time() < (APP_TOKEN_EXPIRES_AT - 300)
++    ):
+         return APP_ACCESS_TOKEN
+ 
+     url = "https://id.twitch.tv/oauth2/token"
+@@ -96,7 +102,9 @@ async def validate_or_refresh_token() -> str | None:
+                 data = await resp.json()
+                 expires_in = data.get("expires_in", 14400)
+                 if expires_in < 180:
+-                    print(f"[AUTH] BOT_TOKEN expires in {expires_in}s; refreshing now...")
++                    print(
++                        f"[AUTH] BOT_TOKEN expires in {expires_in}s; refreshing now..."
++                    )
+                     return await refresh_oauth_token()
+ 
+                 TOKEN_EXPIRES_AT = time.time() + expires_in
+@@ -112,7 +120,9 @@ async def validate_or_refresh_token() -> str | None:
+ async def get_valid_token() -> str | None:
+     """Returns a valid bot OAuth token. Refreshes proactively 3 minutes before expiration."""
+     if not config.BOT_TOKEN or time.time() >= (TOKEN_EXPIRES_AT - 180):
+-        print("[AUTH] Bot token missing or expiring within 3 minutes. Validating/Refreshing...")
++        print(
++            "[AUTH] Bot token missing or expiring within 3 minutes. Validating/Refreshing..."
++        )
+         return await validate_or_refresh_token()
+ 
+     return config.BOT_TOKEN
+@@ -123,7 +133,9 @@ async def refresh_broadcaster_token() -> str | None:
+     global BROADCASTER_TOKEN_EXPIRES_AT
+ 
+     if not config.BROADCASTER_REFRESH_TOKEN:
+-        print("[AUTH WARNING] No BROADCASTER_REFRESH_TOKEN configured; redemption tracking disabled.")
++        print(
++            "[AUTH WARNING] No BROADCASTER_REFRESH_TOKEN configured; redemption tracking disabled."
++        )
+         return None
+ 
+     headers = {
+@@ -141,13 +153,21 @@ async def refresh_broadcaster_token() -> str | None:
+                 try:
+                     data = json.loads(body)
+                 except Exception as e:
+-                    print(f"[AUTH ERROR] Failed to parse TTG refresh response: {e} | body={body}")
++                    print(
++                        f"[AUTH ERROR] Failed to parse TTG refresh response: {e} | body={body}"
++                    )
+                     return None
+ 
+-                payload_data = data.get("data") if isinstance(data.get("data"), dict) else data
+-                new_access = payload_data.get("access_token") or payload_data.get("token")
++                payload_data = (
++                    data.get("data") if isinstance(data.get("data"), dict) else data
++                )
++                new_access = payload_data.get("access_token") or payload_data.get(
++                    "token"
++                )
+                 if not new_access:
+-                    print(f"[AUTH ERROR] TTG refresh 200 but no access token found: {body}")
++                    print(
++                        f"[AUTH ERROR] TTG refresh 200 but no access token found: {body}"
++                    )
+                     return None
+ 
+                 config.BROADCASTER_TOKEN = new_access
+@@ -160,7 +180,9 @@ async def refresh_broadcaster_token() -> str | None:
+ 
+                 config.update_env_file("BROADCASTER_TOKEN", config.BROADCASTER_TOKEN)
+                 if new_refresh:
+-                    config.update_env_file("BROADCASTER_REFRESH_TOKEN", config.BROADCASTER_REFRESH_TOKEN)
++                    config.update_env_file(
++                        "BROADCASTER_REFRESH_TOKEN", config.BROADCASTER_REFRESH_TOKEN
++                    )
+ 
+                 print(
+                     f"[AUTH] Successfully refreshed BROADCASTER_TOKEN via TTG! "
+@@ -168,7 +190,9 @@ async def refresh_broadcaster_token() -> str | None:
+                 )
+                 return config.BROADCASTER_TOKEN
+ 
+-            print(f"[AUTH ERROR] TTG broadcaster token refresh failed ({resp.status}): {body}")
++            print(
++                f"[AUTH ERROR] TTG broadcaster token refresh failed ({resp.status}): {body}"
++            )
+             return None
+ 
+ 
+@@ -193,13 +217,22 @@ async def validate_or_refresh_broadcaster_token() -> str | None:
+                 expires_in = data.get("expires_in", 14400)
+                 detected_client_id = (data.get("client_id") or "").strip()
+ 
+-                if detected_client_id and detected_client_id != config.BROADCASTER_CLIENT_ID:
++                if (
++                    detected_client_id
++                    and detected_client_id != config.BROADCASTER_CLIENT_ID
++                ):
+                     config.BROADCASTER_CLIENT_ID = detected_client_id
+-                    config.update_env_file("BROADCASTER_CLIENT_ID", config.BROADCASTER_CLIENT_ID)
+-                    print(f"[AUTH] Detected BROADCASTER_CLIENT_ID: {config.BROADCASTER_CLIENT_ID}")
++                    config.update_env_file(
++                        "BROADCASTER_CLIENT_ID", config.BROADCASTER_CLIENT_ID
++                    )
++                    print(
++                        f"[AUTH] Detected BROADCASTER_CLIENT_ID: {config.BROADCASTER_CLIENT_ID}"
++                    )
+ 
+                 if expires_in < 180:
+-                    print(f"[AUTH] BROADCASTER_TOKEN expires in {expires_in}s; refreshing now...")
++                    print(
++                        f"[AUTH] BROADCASTER_TOKEN expires in {expires_in}s; refreshing now..."
++                    )
+                     refreshed = await refresh_broadcaster_token()
+                     if refreshed and not config.BROADCASTER_CLIENT_ID:
+                         return await validate_or_refresh_broadcaster_token()
+@@ -220,8 +253,12 @@ async def validate_or_refresh_broadcaster_token() -> str | None:
+ 
+ async def get_valid_broadcaster_token() -> str | None:
+     """Returns a valid broadcaster OAuth token (without 'oauth:' prefix), refreshing within 3 minutes of expiry."""
+-    if not config.BROADCASTER_TOKEN or time.time() >= (BROADCASTER_TOKEN_EXPIRES_AT - 180):
+-        print("[AUTH] Broadcaster token missing or expiring within 3 minutes. Validating/Refreshing...")
++    if not config.BROADCASTER_TOKEN or time.time() >= (
++        BROADCASTER_TOKEN_EXPIRES_AT - 180
++    ):
++        print(
++            "[AUTH] Broadcaster token missing or expiring within 3 minutes. Validating/Refreshing..."
++        )
+         await validate_or_refresh_broadcaster_token()
+ 
+     if not config.BROADCASTER_TOKEN:
+@@ -250,8 +287,7 @@ async def fetch_user_ids_by_login(logins: list[str]) -> dict[str, str]:
+             if resp.status == 200:
+                 data = await resp.json()
+                 return {
+-                    user["login"].lower(): user["id"]
+-                    for user in data.get("data", [])
++                    user["login"].lower(): user["id"] for user in data.get("data", [])
+                 }
+ 
+             body = await resp.text()
+@@ -261,7 +297,9 @@ async def fetch_user_ids_by_login(logins: list[str]) -> dict[str, str]:
+ 
+ async def init_global_twitch_ids():
+     """Resolves and sets global BROADCASTER_USER_ID and BOT_USER_ID from logins."""
+-    print(f"[INIT] Resolving Twitch IDs for '{config.TARGET_CHANNEL}' and '{config.BOT_NICK}'...")
++    print(
++        f"[INIT] Resolving Twitch IDs for '{config.TARGET_CHANNEL}' and '{config.BOT_NICK}'..."
++    )
+ 
+     id_map = await fetch_user_ids_by_login([config.TARGET_CHANNEL, config.BOT_NICK])
+ 
+@@ -275,5 +313,7 @@ async def init_global_twitch_ids():
+         )
+ 
+     print("[INIT] Twitch IDs Resolved successfully!")
+-    print(f"       -> Broadcaster ({config.TARGET_CHANNEL}): {config.BROADCASTER_USER_ID}")
+-    print(f"       -> Bot ({config.BOT_NICK}): {config.BOT_USER_ID}")
+\ No newline at end of file
++    print(
++        f"       -> Broadcaster ({config.TARGET_CHANNEL}): {config.BROADCASTER_USER_ID}"
++    )
++    print(f"       -> Bot ({config.BOT_NICK}): {config.BOT_USER_ID}")
+diff --git a/bot/commands.py b/bot/commands.py
+index 99529b4..94d3f97 100644
+--- a/bot/commands.py
++++ b/bot/commands.py
+@@ -1,27 +1,27 @@
+-import time
+-import shlex
+ import asyncio
++import shlex
++import time
+ 
+-from bot import config
+-from bot import db
++from bot import config, db
++from bot.raids import send_discord_raiders_webhook, send_raiders_message
+ from bot.redeems import redeem_config
+-from bot.twitch_api import (
+-    get_stream_info,
+-    send_announcement,
+-    send_native_shoutout,
+-    send_chat_as_bot,
+-)
+ from bot.rewards import (
+-    find_custom_reward,
+-    create_custom_reward,
+     clone_custom_reward,
+-    update_custom_reward,
++    create_custom_reward,
+     delete_custom_reward,
++    find_custom_reward,
++    format_duration_compact,
+     list_manageable_rewards,
+-    reset_reward_stream_limit,
+     parse_reward_kv_args,
++    reset_reward_stream_limit,
++    update_custom_reward,
++)
++from bot.twitch_api import (
++    get_stream_info,
++    send_announcement,
++    send_chat_as_bot,
++    send_native_shoutout,
+ )
+-from bot.raids import send_raiders_message, send_discord_raiders_webhook
+ 
+ TIMER_USAGE_COOLDOWN = 4
+ _last_timer_usage_sent = 0.0
+@@ -37,7 +37,9 @@ def parse_tags(tag_str: str) -> dict:
+     return tags
+ 
+ 
+-async def handle_command_logic(writer, sender: str, message_text: str, tags: dict, reply_fn=None):
++async def handle_command_logic(
++    writer, sender: str, message_text: str, tags: dict, reply_fn=None
++):
+     global _last_timer_usage_sent
+ 
+     content = message_text.strip()
+@@ -51,13 +53,13 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+     # Allow $redeem as an alias for $reward
+     if cmd_trigger == "redeem":
+         cmd_trigger = "reward"
+-        content = "$reward" + content[len("$redeem"):]
++        content = "$reward" + content[len("$redeem") :]
+ 
+     # --------------------------------------------------------
+     # $reloadredeems (Hot-reload redeems.yaml)
+     # --------------------------------------------------------
+     if cmd_trigger == "reloadredeems":
+-        if not config.is_privileged_user(sender, tags):
++        if not config.is_allowed_to_manage_redeems(sender):
+             return
+ 
+         try:
+@@ -82,7 +84,7 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             return
+ 
+         sender_key = sender.lower().lstrip("@")
+-        raw_arg_str = content[len("$reward"):].strip()
++        raw_arg_str = content[len("$reward") :].strip()
+ 
+         if not raw_arg_str:
+             await send_chat_as_bot(
+@@ -122,7 +124,11 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+ 
+             entries = []
+             for r in owned:
+-                state = "paused" if r.get("is_paused") else ("enabled" if r.get("is_enabled") else "disabled")
++                state = (
++                    "paused"
++                    if r.get("is_paused")
++                    else ("enabled" if r.get("is_enabled") else "disabled")
++                )
+                 entries.append(f"{r['title'].strip()} ({r['cost']} pts, {state})")
+             await send_chat_as_bot(
+                 f"Bot-owned rewards: {' | '.join(entries)}"[:480],
+@@ -134,7 +140,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+         if sub == "info":
+             if not rest:
+                 await send_chat_as_bot(
+-                    'Usage: $reward info "Reward Title"', writer=writer, reply_fn=reply_fn
++                    'Usage: $reward info "Reward Title"',
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -142,7 +150,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             r = await find_custom_reward(title)
+             if not r:
+                 await send_chat_as_bot(
+-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
++                    f"No reward found matching '{title}'.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -150,9 +160,17 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             u_lim = r.get("max_per_user_per_stream_setting") or {}
+             cd = r.get("global_cooldown_setting") or {}
+ 
+-            stream_str = str(s_lim["max_per_stream"]) if s_lim.get("is_enabled") else "off"
+-            user_str = str(u_lim["max_per_user_per_stream"]) if u_lim.get("is_enabled") else "off"
+-            cd_str = f"{cd['global_cooldown_seconds']}s" if cd.get("is_enabled") else "off"
++            stream_str = (
++                str(s_lim["max_per_stream"]) if s_lim.get("is_enabled") else "off"
++            )
++            user_str = (
++                str(u_lim["max_per_user_per_stream"])
++                if u_lim.get("is_enabled")
++                else "off"
++            )
++            cd_str = (
++                f"{cd['global_cooldown_seconds']}s" if cd.get("is_enabled") else "off"
++            )
+ 
+             summary = (
+                 f"'{r['title'].strip()}': cost={r['cost']}, enabled={r.get('is_enabled')}, "
+@@ -167,7 +185,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             pending = config.PENDING_REWARD_ACTIONS.pop(sender_key, None)
+             if not pending:
+                 await send_chat_as_bot(
+-                    "No pending reward action to confirm.", writer=writer, reply_fn=reply_fn
++                    "No pending reward action to confirm.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -183,15 +203,21 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             if action == "create":
+                 _, msg = await create_custom_reward(pending["payload"])
+             elif action == "clone":
+-                _, msg = await clone_custom_reward(pending["title"], suffix=pending["suffix"])
++                _, msg = await clone_custom_reward(
++                    pending["title"], suffix=pending["suffix"]
++                )
+             elif action == "edit":
+-                _, msg = await update_custom_reward(pending["reward_id"], pending["title"], pending["updates"])
++                _, msg = await update_custom_reward(
++                    pending["reward_id"], pending["title"], pending["updates"]
++                )
+             elif action == "reset":
+                 _, msg = await reset_reward_stream_limit(
+                     pending["reward_id"], pending["title"], pending["max_per_stream"]
+                 )
+             elif action == "delete":
+-                _, msg = await delete_custom_reward(pending["reward_id"], pending["title"])
++                _, msg = await delete_custom_reward(
++                    pending["reward_id"], pending["title"]
++                )
+             else:
+                 msg = "Unknown staged action."
+ 
+@@ -205,7 +231,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+                 )
+             else:
+                 await send_chat_as_bot(
+-                    "No pending reward action to cancel.", writer=writer, reply_fn=reply_fn
++                    "No pending reward action to cancel.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+             return
+ 
+@@ -222,7 +250,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             try:
+                 opts = parse_reward_kv_args(rest[1:])
+             except ValueError as e:
+-                await send_chat_as_bot(f"Invalid option: {e}", writer=writer, reply_fn=reply_fn)
++                await send_chat_as_bot(
++                    f"Invalid option: {e}", writer=writer, reply_fn=reply_fn
++                )
+                 return
+ 
+             if "cost" not in opts:
+@@ -248,7 +278,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+         elif sub == "clone":
+             if not rest:
+                 await send_chat_as_bot(
+-                    'Usage: $reward clone "Existing Reward Title"', writer=writer, reply_fn=reply_fn
++                    'Usage: $reward clone "Existing Reward Title"',
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -288,14 +320,18 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             existing = await find_custom_reward(title)
+             if not existing:
+                 await send_chat_as_bot(
+-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
++                    f"No reward found matching '{title}'.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+             try:
+                 updates = parse_reward_kv_args(rest[1:])
+             except ValueError as e:
+-                await send_chat_as_bot(f"Invalid option: {e}", writer=writer, reply_fn=reply_fn)
++                await send_chat_as_bot(
++                    f"Invalid option: {e}", writer=writer, reply_fn=reply_fn
++                )
+                 return
+ 
+             if not updates:
+@@ -323,7 +359,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+         elif sub == "reset":
+             if not rest:
+                 await send_chat_as_bot(
+-                    'Usage: $reward reset "Reward Title"', writer=writer, reply_fn=reply_fn
++                    'Usage: $reward reset "Reward Title"',
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -331,7 +369,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             existing = await find_custom_reward(title)
+             if not existing:
+                 await send_chat_as_bot(
+-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
++                    f"No reward found matching '{title}'.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -361,7 +401,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+         elif sub == "delete":
+             if not rest:
+                 await send_chat_as_bot(
+-                    'Usage: $reward delete "Reward Title"', writer=writer, reply_fn=reply_fn
++                    'Usage: $reward delete "Reward Title"',
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -369,7 +411,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+             existing = await find_custom_reward(title)
+             if not existing:
+                 await send_chat_as_bot(
+-                    f"No reward found matching '{title}'.", writer=writer, reply_fn=reply_fn
++                    f"No reward found matching '{title}'.",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+                 return
+ 
+@@ -467,6 +511,63 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+         if cmd_trigger == "sso" and target_id:
+             await send_native_shoutout(target_id)
+ 
++    # --------------------------------------------------------
++    # $queue [pop|clear]
++    # --------------------------------------------------------
++    elif cmd_trigger == "queue":
++        sub = args[0].lower() if args else ""
++
++        if sub in ("clear", "reset"):
++            if not config.is_privileged_user(sender, tags):
++                return
++            removed = db.clear_redemption_queue()
++            await send_chat_as_bot(
++                f"Cleared {removed} item(s) from the redeem queue.",
++                writer=writer,
++                reply_fn=reply_fn,
++            )
++            return
++
++        if sub in ("pop", "next", "skip"):
++            if not config.is_privileged_user(sender, tags):
++                return
++            popped = db.pop_oldest_queued_redemption()
++            if not popped:
++                await send_chat_as_bot(
++                    "Redeem queue is already empty.", writer=writer, reply_fn=reply_fn
++                )
++            else:
++                _, popped_user, popped_label = popped
++                await send_chat_as_bot(
++                    f"Removed oldest queued redeem: {popped_user} — {popped_label}.",
++                    writer=writer,
++                    reply_fn=reply_fn,
++                )
++            return
++
++        items = db.get_redemption_queue()
++        if not items:
++            await send_chat_as_bot(
++                "Redeem queue is currently empty!", writer=writer, reply_fn=reply_fn
++            )
++            return
++
++        total_seconds = sum(row[4] for row in items)
++        total_str = (
++            f", ~{format_duration_compact(total_seconds)} total"
++            if total_seconds > 0
++            else ""
++        )
++
++        preview_items = []
++        for idx, (_, _, u_name, label, dur_sec) in enumerate(items[:5], start=1):
++            dur_tag = f" ({format_duration_compact(dur_sec)})" if dur_sec > 0 else ""
++            preview_items.append(f"{idx}. {u_name} — {label}{dur_tag}")
++
++        extra = f" (+{len(items) - 5} more)" if len(items) > 5 else ""
++        msg = f"Queue ({len(items)} total{total_str}): {' | '.join(preview_items)}{extra}"
++        await send_chat_as_bot(msg[:480], writer=writer, reply_fn=reply_fn)
++
+     # --------------------------------------------------------
+     # $autoso
+     # --------------------------------------------------------
+@@ -476,7 +577,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+ 
+         if not args:
+             await send_chat_as_bot(
+-                "Usage: $autoso <add|del|list> [@username]", writer=writer, reply_fn=reply_fn
++                "Usage: $autoso <add|del|list> [@username]",
++                writer=writer,
++                reply_fn=reply_fn,
+             )
+             return
+ 
+@@ -550,7 +653,9 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+                 )
+             else:
+                 await send_chat_as_bot(
+-                    f"Custom commands: {', '.join(cmds)}", writer=writer, reply_fn=reply_fn
++                    f"Custom commands: {', '.join(cmds)}",
++                    writer=writer,
++                    reply_fn=reply_fn,
+                 )
+ 
+         elif subaction in ["add", "edit"]:
+@@ -590,4 +695,5 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
+     else:
+         response = db.get_custom_command(cmd_trigger)
+         if response:
+-            await send_chat_as_bot(response, writer=writer, reply_fn=reply_fn)
+\ No newline at end of file
++            await send_chat_as_bot(response, writer=writer, reply_fn=reply_fn)
++            
+diff --git a/bot/config.py b/bot/config.py
+index b9230be..8947f7f 100644
+--- a/bot/config.py
++++ b/bot/config.py
+@@ -1,4 +1,5 @@
+ import os
++
+ from dotenv import load_dotenv, set_key
+ 
+ ENV_PATH = ".env"
+@@ -57,12 +58,18 @@ BROADCASTER_USER_ID: str | None = None
+ BOT_USER_ID: str | None = None
+ 
+ # Web Config Dashboard (optional; enabled when WEB_REDIRECT_URI is set or WEB_ENABLED=true)
+-WEB_ENABLED = (os.getenv("WEB_ENABLED") or "true").strip().lower() in ("1", "true", "yes", "on")
++WEB_ENABLED = (os.getenv("WEB_ENABLED") or "true").strip().lower() in (
++    "1",
++    "true",
++    "yes",
++    "on",
++)
+ WEB_HOST = (os.getenv("WEB_HOST") or "0.0.0.0").strip()
+ WEB_PORT = int(os.getenv("WEB_PORT") or 8080)
+ WEB_REDIRECT_URI = (os.getenv("WEB_REDIRECT_URI") or "").strip()
+ WEB_SESSION_SECRET = (os.getenv("WEB_SESSION_SECRET") or "").strip()
+ 
++
+ def update_env_file(key: str, value: str, env_path: str = ENV_PATH):
+     """Persists updated keys back to .env on disk and process memory."""
+     try:
+@@ -84,14 +91,9 @@ def get_broadcaster_client_id() -> str:
+ 
+ def is_privileged_user(sender: str, tags: dict) -> bool:
+     raw_badges = tags.get("badges", "")
+-    badge_names = {
+-        entry.split("/", 1)[0]
+-        for entry in raw_badges.split(",")
+-        if entry
+-    }
+-    is_mod = (
+-        tags.get("mod") == "1"
+-        or bool(badge_names & {"broadcaster", "moderator", "lead_moderator"})
++    badge_names = {entry.split("/", 1)[0] for entry in raw_badges.split(",") if entry}
++    is_mod = tags.get("mod") == "1" or bool(
++        badge_names & {"broadcaster", "moderator", "lead_moderator"}
+     )
+     is_owner = sender.lower() in [BOT_NICK, TARGET_CHANNEL]
+     return is_mod or is_owner
+@@ -100,4 +102,4 @@ def is_privileged_user(sender: str, tags: dict) -> bool:
+ def is_allowed_to_manage_redeems(sender: str) -> bool:
+     return sender.lower().lstrip("@") in {
+         u.lower().lstrip("@") for u in REDEEMS_ALLOWED_USERS
+-    }
+\ No newline at end of file
++    }
+diff --git a/bot/db.py b/bot/db.py
+index 7327a40..b6caa5c 100644
+--- a/bot/db.py
++++ b/bot/db.py
+@@ -1,5 +1,5 @@
+-import time
+ import sqlite3
++import time
+ 
+ from bot import config
+ 
+@@ -8,7 +8,7 @@ cursor = conn.cursor()
+ 
+ 
+ def init_db():
+-    cursor.execute('''
++    cursor.execute("""
+         CREATE TABLE IF NOT EXISTS raids (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             raider_name TEXT NOT NULL,
+@@ -16,9 +16,9 @@ def init_db():
+             timestamp INTEGER NOT NULL,
+             stream_id TEXT
+         )
+-    ''')
++    """)
+ 
+-    cursor.execute('''
++    cursor.execute("""
+         CREATE TABLE IF NOT EXISTS raids_out (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             target_name TEXT NOT NULL,
+@@ -26,7 +26,7 @@ def init_db():
+             timestamp INTEGER NOT NULL,
+             stream_id TEXT
+         )
+-    ''')
++    """)
+ 
+     cursor.execute("""
+         CREATE TABLE IF NOT EXISTS custom_commands (
+@@ -45,15 +45,31 @@ def init_db():
+         )
+     """)
+ 
++    cursor.execute("""
++        CREATE TABLE IF NOT EXISTS redemption_queue (
++            redemption_id TEXT PRIMARY KEY,
++            reward_title TEXT NOT NULL,
++            user_name TEXT NOT NULL,
++            user_input TEXT,
++            label TEXT NOT NULL,
++            duration_seconds INTEGER NOT NULL DEFAULT 0,
++            redeemed_at INTEGER NOT NULL
++        )
++    """)
++
+     # Safe migration for existing stream_state tables missing the new columns
+     cursor.execute("PRAGMA table_info(stream_state)")
+     existing_cols = {row[1] for row in cursor.fetchall()}
+     if "twitch_stream_id" not in existing_cols:
+         cursor.execute("ALTER TABLE stream_state ADD COLUMN twitch_stream_id TEXT")
+-        cursor.execute("UPDATE stream_state SET twitch_stream_id = stream_id WHERE id = 1")
++        cursor.execute(
++            "UPDATE stream_state SET twitch_stream_id = stream_id WHERE id = 1"
++        )
+     if "last_seen_live_at" not in existing_cols:
+         cursor.execute("ALTER TABLE stream_state ADD COLUMN last_seen_live_at INTEGER")
+-        cursor.execute("UPDATE stream_state SET last_seen_live_at = started_at WHERE id = 1")
++        cursor.execute(
++            "UPDATE stream_state SET last_seen_live_at = started_at WHERE id = 1"
++        )
+ 
+     cursor.execute("""
+         CREATE TABLE IF NOT EXISTS auto_shoutout_friends (
+@@ -82,6 +98,7 @@ init_db()
+ # Stream State Helpers (Grace-Period Aware)
+ # ------------------------------------------------------------
+ 
++
+ def _get_stream_state_row() -> tuple[str | None, str | None, int | None] | None:
+     cursor.execute("""
+         SELECT stream_id, twitch_stream_id, last_seen_live_at
+@@ -104,7 +121,9 @@ def get_current_stream_id() -> str | None:
+     if last_seen_live_at is None:
+         return session_id
+ 
+-    if (int(time.time()) - int(last_seen_live_at)) <= config.STREAM_SESSION_GRACE_SECONDS:
++    if (
++        int(time.time()) - int(last_seen_live_at)
++    ) <= config.STREAM_SESSION_GRACE_SECONDS:
+         return session_id
+ 
+     return None
+@@ -112,18 +131,22 @@ def get_current_stream_id() -> str | None:
+ 
+ def touch_stream_live(twitch_stream_id: str):
+     """Updates the last-seen-live timestamp and current Twitch stream ID."""
+-    cursor.execute("""
++    cursor.execute(
++        """
+         UPDATE stream_state
+         SET twitch_stream_id = ?, last_seen_live_at = ?
+         WHERE id = 1
+-    """, (twitch_stream_id, int(time.time())))
++    """,
++        (twitch_stream_id, int(time.time())),
++    )
+     conn.commit()
+ 
+ 
+ def set_current_stream(twitch_stream_id: str, session_id: str | None = None):
+     now = int(time.time())
+     logical_id = session_id or twitch_stream_id
+-    cursor.execute("""
++    cursor.execute(
++        """
+         INSERT INTO stream_state (id, stream_id, twitch_stream_id, started_at, last_seen_live_at)
+         VALUES (1, ?, ?, ?, ?)
+         ON CONFLICT(id)
+@@ -132,7 +155,9 @@ def set_current_stream(twitch_stream_id: str, session_id: str | None = None):
+             twitch_stream_id = excluded.twitch_stream_id,
+             started_at = excluded.started_at,
+             last_seen_live_at = excluded.last_seen_live_at
+-    """, (logical_id, twitch_stream_id, now, now))
++    """,
++        (logical_id, twitch_stream_id, now, now),
++    )
+     conn.commit()
+ 
+ 
+@@ -145,7 +170,9 @@ def is_stream_currently_tracked(twitch_stream_id: str) -> bool:
+         return False
+     if last_seen_live_at is None:
+         return True
+-    return (int(time.time()) - int(last_seen_live_at)) <= config.STREAM_SESSION_GRACE_SECONDS
++    return (
++        int(time.time()) - int(last_seen_live_at)
++    ) <= config.STREAM_SESSION_GRACE_SECONDS
+ 
+ 
+ def start_new_stream(twitch_stream_id: str, force_new: bool = False) -> bool:
+@@ -176,10 +203,13 @@ def start_new_stream(twitch_stream_id: str, force_new: bool = False) -> bool:
+             touch_stream_live(twitch_stream_id)
+             return False
+ 
+-        print(f"[STREAM] New stream session detected (previous session {session_id} expired) -> {twitch_stream_id}")
++        print(
++            f"[STREAM] New stream session detected (previous session {session_id} expired) -> {twitch_stream_id}"
++        )
+     else:
+         print(f"[STREAM] Starting tracking for new stream session {twitch_stream_id}")
+ 
++    clear_redemption_queue()
+     set_current_stream(twitch_stream_id, session_id=twitch_stream_id)
+     return True
+ 
+@@ -200,6 +230,7 @@ def force_reset_stream_session() -> str | None:
+ # Incoming & Outgoing Raid Helpers
+ # ------------------------------------------------------------
+ 
++
+ def clear_stream_raids():
+     cursor.execute("DELETE FROM raids")
+     conn.commit()
+@@ -207,20 +238,26 @@ def clear_stream_raids():
+ 
+ 
+ def record_raid(stream_id: str, raider_name: str, viewers: int):
+-    cursor.execute("""
++    cursor.execute(
++        """
+         INSERT INTO raids (stream_id, raider_name, viewers, timestamp)
+         VALUES (?, ?, ?, ?)
+-    """, (stream_id, raider_name, viewers, int(time.time())))
++    """,
++        (stream_id, raider_name, viewers, int(time.time())),
++    )
+     conn.commit()
+ 
+ 
+ def get_stream_raids(stream_id: str) -> list[tuple[str, int]]:
+-    cursor.execute("""
++    cursor.execute(
++        """
+         SELECT raider_name, viewers
+         FROM raids
+         WHERE stream_id = ?
+         ORDER BY timestamp ASC
+-    """, (stream_id,))
++    """,
++        (stream_id,),
++    )
+     return cursor.fetchall()
+ 
+ 
+@@ -235,22 +272,28 @@ def get_all_unique_raiders() -> list[str]:
+ 
+ 
+ def record_raid_out(stream_id: str | None, target_name: str, viewers: int):
+-    cursor.execute("""
++    cursor.execute(
++        """
+         INSERT INTO raids_out (stream_id, target_name, viewers, timestamp)
+         VALUES (?, ?, ?, ?)
+-    """, (stream_id, target_name, viewers, int(time.time())))
++    """,
++        (stream_id, target_name, viewers, int(time.time())),
++    )
+     conn.commit()
+ 
+ 
+ def get_last_raid_out(target_name: str) -> tuple[int, int] | None:
+     """Returns (timestamp, viewers) of the most recent outgoing raid to target_name, or None."""
+-    cursor.execute("""
++    cursor.execute(
++        """
+         SELECT timestamp, viewers
+         FROM raids_out
+         WHERE LOWER(target_name) = ?
+         ORDER BY timestamp DESC
+         LIMIT 1
+-    """, (target_name.strip().lstrip("@").lower(),))
++    """,
++        (target_name.strip().lstrip("@").lower(),),
++    )
+     return cursor.fetchone()
+ 
+ 
+@@ -271,13 +314,16 @@ def get_all_last_raids_out() -> dict[str, int]:
+ # Custom Commands Helpers
+ # ------------------------------------------------------------
+ 
++
+ def list_custom_commands() -> list[str]:
+     cursor.execute("SELECT name FROM custom_commands")
+     return [row[0] for row in cursor.fetchall()]
+ 
+ 
+ def get_custom_command(name: str) -> str | None:
+-    cursor.execute("SELECT response FROM custom_commands WHERE name = ?", (name.lower(),))
++    cursor.execute(
++        "SELECT response FROM custom_commands WHERE name = ?", (name.lower(),)
++    )
+     row = cursor.fetchone()
+     return row[0] if row else None
+ 
+@@ -309,13 +355,17 @@ def get_all_custom_commands() -> list[tuple[str, str]]:
+ # Auto-Shoutout Friends Helpers
+ # ------------------------------------------------------------
+ 
++
+ def add_auto_so_friend(username: str, added_by: str):
+     clean_user = username.strip().lstrip("@").lower()
+-    cursor.execute("""
++    cursor.execute(
++        """
+         INSERT INTO auto_shoutout_friends (username, added_by, added_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(username) DO NOTHING
+-    """, (clean_user, added_by.lower(), int(time.time())))
++    """,
++        (clean_user, added_by.lower(), int(time.time())),
++    )
+     conn.commit()
+ 
+     # Pre-mark as already shouted out for the active stream session (if live / in grace window)
+@@ -325,7 +375,10 @@ def add_auto_so_friend(username: str, added_by: str):
+ 
+ 
+ def remove_auto_so_friend(username: str):
+-    cursor.execute("DELETE FROM auto_shoutout_friends WHERE username = ?", (username.strip().lstrip("@").lower(),))
++    cursor.execute(
++        "DELETE FROM auto_shoutout_friends WHERE username = ?",
++        (username.strip().lstrip("@").lower(),),
++    )
+     conn.commit()
+ 
+ 
+@@ -335,22 +388,110 @@ def get_auto_so_friends() -> list[str]:
+ 
+ 
+ def is_auto_so_friend(username: str) -> bool:
+-    cursor.execute("SELECT 1 FROM auto_shoutout_friends WHERE username = ?", (username.strip().lstrip("@").lower(),))
++    cursor.execute(
++        "SELECT 1 FROM auto_shoutout_friends WHERE username = ?",
++        (username.strip().lstrip("@").lower(),),
++    )
+     return cursor.fetchone() is not None
+ 
+ 
+ def has_been_auto_shouted_out(stream_id: str, username: str) -> bool:
+-    cursor.execute("""
++    cursor.execute(
++        """
+         SELECT 1 FROM auto_shoutout_history
+         WHERE stream_id = ? AND username = ?
+-    """, (stream_id, username.strip().lstrip("@").lower()))
++    """,
++        (stream_id, username.strip().lstrip("@").lower()),
++    )
+     return cursor.fetchone() is not None
+ 
+ 
+ def record_auto_shoutout(stream_id: str, username: str):
+-    cursor.execute("""
++    cursor.execute(
++        """
+         INSERT INTO auto_shoutout_history (stream_id, username, triggered_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(stream_id, username) DO NOTHING
+-    """, (stream_id, username.strip().lstrip("@").lower(), int(time.time())))
+-    conn.commit()
+\ No newline at end of file
++    """,
++        (stream_id, username.strip().lstrip("@").lower(), int(time.time())),
++    )
++    conn.commit()
++
++# ------------------------------------------------------------
++# Redemption Queue Helpers
++# ------------------------------------------------------------
++
++
++def enqueue_redemption(
++    redemption_id: str,
++    reward_title: str,
++    user_name: str,
++    user_input: str,
++    label: str,
++    duration_seconds: int,
++):
++    if not redemption_id:
++        return
++    cursor.execute(
++        """
++        INSERT INTO redemption_queue (
++            redemption_id, reward_title, user_name, user_input, label, duration_seconds, redeemed_at
++        )
++        VALUES (?, ?, ?, ?, ?, ?, ?)
++        ON CONFLICT(redemption_id) DO NOTHING
++        """,
++        (
++            redemption_id,
++            reward_title,
++            user_name,
++            user_input or "",
++            label,
++            int(duration_seconds),
++            int(time.time()),
++        ),
++    )
++    conn.commit()
++
++
++def dequeue_redemption(redemption_id: str) -> bool:
++    if not redemption_id:
++        return False
++    cursor.execute(
++        "DELETE FROM redemption_queue WHERE redemption_id = ?", (redemption_id,)
++    )
++    changed = cursor.rowcount > 0
++    conn.commit()
++    return changed
++
++
++def pop_oldest_queued_redemption() -> tuple[str, str, str] | None:
++    """Removes and returns (redemption_id, user_name, label) of the oldest queued item."""
++    cursor.execute("""
++        SELECT redemption_id, user_name, label
++        FROM redemption_queue
++        ORDER BY redeemed_at ASC, rowid ASC
++        LIMIT 1
++    """)
++    row = cursor.fetchone()
++    if not row:
++        return None
++    cursor.execute("DELETE FROM redemption_queue WHERE redemption_id = ?", (row[0],))
++    conn.commit()
++    return row
++
++
++def clear_redemption_queue() -> int:
++    cursor.execute("DELETE FROM redemption_queue")
++    count = cursor.rowcount
++    conn.commit()
++    return count
++
++
++def get_redemption_queue() -> list[tuple[str, str, str, str, int]]:
++    """Returns [(redemption_id, reward_title, user_name, label, duration_seconds), ...] oldest first."""
++    cursor.execute("""
++        SELECT redemption_id, reward_title, user_name, label, duration_seconds
++        FROM redemption_queue
++        ORDER BY redeemed_at ASC, rowid ASC
++    """)
++    return cursor.fetchall()
+\ No newline at end of file
+diff --git a/bot/eventsub.py b/bot/eventsub.py
+index 9209e90..56a0590 100644
+--- a/bot/eventsub.py
++++ b/bot/eventsub.py
+@@ -1,26 +1,27 @@
+ import asyncio
++
+ import aiohttp
+ 
+-from bot import config
+-from bot import db
+-from bot.auth import validate_or_refresh_token, validate_or_refresh_broadcaster_token
++from bot import config, db
++from bot.auth import validate_or_refresh_broadcaster_token, validate_or_refresh_token
++from bot.commands import handle_command_logic
++from bot.raids import (
++    check_raid_target_status,
++    get_live_raiders_summary,
++    log_outgoing_raid_to_google_sheet,
++    log_raid_to_google_sheet,
++)
+ from bot.redeems import redeem_config
+ from bot.rewards import pause_startup_reward
+ from bot.twitch_api import (
+     get_current_stream,
+     get_stream_info,
++    is_channel_moderator_or_higher,
+     send_announcement,
+-    send_native_shoutout,
+     send_chat_as_bot,
++    send_native_shoutout,
+     send_whisper,
+ )
+-from bot.raids import (
+-    log_raid_to_google_sheet,
+-    log_outgoing_raid_to_google_sheet,
+-    get_live_raiders_summary,
+-    check_raid_target_status,
+-)
+-from bot.commands import handle_command_logic
+ 
+ 
+ async def handle_raid_in(event: dict, stream_id: str):
+@@ -66,7 +67,9 @@ async def handle_raid_out(writer, event: dict):
+     )
+     target_login = event.get("to_broadcaster_user_login", target_name)
+     viewers = int(event.get("viewers", 0))
+-    print(f"[RAID OUT] #{config.TARGET_CHANNEL} raided {target_name} with {viewers} viewers!")
++    print(
++        f"[RAID OUT] #{config.TARGET_CHANNEL} raided {target_name} with {viewers} viewers!"
++    )
+     db.record_raid_out(db.get_current_stream_id(), target_login, viewers)
+     await log_outgoing_raid_to_google_sheet(target_name, viewers)
+ 
+@@ -101,6 +104,34 @@ async def handle_redemption_event(writer, event_topic: str, event: dict):
+         print(f"[REDEEM TRIGGER] Executing chat command: {cmd}")
+         await send_chat_as_bot(cmd, writer=writer)
+ 
++    # Track live queue state for rewards awaiting fulfillment
++    if event_topic == "add" and status == "unfulfilled":
++        if redeem_config.should_track_in_queue(reward_title):
++            preview = await redeem_config.resolve_timer_preview(
++                reward_title=reward_title,
++                user_id=user_id,
++                user_name=user_name,
++                user_input=user_input,
++                broadcaster_id=config.BROADCASTER_USER_ID,
++            )
++            if preview:
++                _, _, label, duration_seconds = preview
++            else:
++                label = reward_title
++                duration_seconds = 0
++
++            db.enqueue_redemption(
++                redemption_id=redemption_id,
++                reward_title=reward_title,
++                user_name=user_name,
++                user_input=user_input,
++                label=label,
++                duration_seconds=duration_seconds,
++            )
++
++    elif event_topic == "update" and status in ("fulfilled", "canceled"):
++        db.dequeue_redemption(redemption_id)
++
+ 
+ async def stream_monitor_loop():
+     print("[STREAM MONITOR] Started monitoring live status...")
+@@ -131,7 +162,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
+             broadcaster_token = await validate_or_refresh_broadcaster_token()
+ 
+             if not bot_token:
+-                print("[EVENTSUB ERROR] Unable to acquire valid BOT_TOKEN. Retrying in 10s...")
++                print(
++                    "[EVENTSUB ERROR] Unable to acquire valid BOT_TOKEN. Retrying in 10s..."
++                )
+                 await asyncio.sleep(10)
+                 continue
+ 
+@@ -164,7 +197,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
+                     print(f"[EVENTSUB] Connected. Session ID: {session_id}")
+ 
+                     if reconnecting:
+-                        print("[EVENTSUB] Reconnected; existing subscriptions transferred.")
++                        print(
++                            "[EVENTSUB] Reconnected; existing subscriptions transferred."
++                        )
+                     else:
+                         if clean_broadcaster_token:
+                             eventsub_auth_token = clean_broadcaster_token
+@@ -180,7 +215,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
+                                 {
+                                     "type": "channel.raid",
+                                     "version": "1",
+-                                    "condition": {"to_broadcaster_user_id": broadcaster_id},
++                                    "condition": {
++                                        "to_broadcaster_user_id": broadcaster_id
++                                    },
+                                 },
+                             ),
+                             (
+@@ -189,32 +226,40 @@ async def eventsub_listener(writer, broadcaster_id: str):
+                                 {
+                                     "type": "channel.raid",
+                                     "version": "1",
+-                                    "condition": {"from_broadcaster_user_id": broadcaster_id},
++                                    "condition": {
++                                        "from_broadcaster_user_id": broadcaster_id
++                                    },
+                                 },
+                             ),
+                         ]
+ 
+                         if clean_broadcaster_token:
+-                            subscriptions.extend([
+-                                (
+-                                    clean_broadcaster_token,
+-                                    broadcaster_client_id,
+-                                    {
+-                                        "type": "channel.channel_points_custom_reward_redemption.add",
+-                                        "version": "1",
+-                                        "condition": {"broadcaster_user_id": broadcaster_id},
+-                                    },
+-                                ),
+-                                (
+-                                    clean_broadcaster_token,
+-                                    broadcaster_client_id,
+-                                    {
+-                                        "type": "channel.channel_points_custom_reward_redemption.update",
+-                                        "version": "1",
+-                                        "condition": {"broadcaster_user_id": broadcaster_id},
+-                                    },
+-                                ),
+-                            ])
++                            subscriptions.extend(
++                                [
++                                    (
++                                        clean_broadcaster_token,
++                                        broadcaster_client_id,
++                                        {
++                                            "type": "channel.channel_points_custom_reward_redemption.add",
++                                            "version": "1",
++                                            "condition": {
++                                                "broadcaster_user_id": broadcaster_id
++                                            },
++                                        },
++                                    ),
++                                    (
++                                        clean_broadcaster_token,
++                                        broadcaster_client_id,
++                                        {
++                                            "type": "channel.channel_points_custom_reward_redemption.update",
++                                            "version": "1",
++                                            "condition": {
++                                                "broadcaster_user_id": broadcaster_id
++                                            },
++                                        },
++                                    ),
++                                ]
++                            )
+                         else:
+                             print(
+                                 "[EVENTSUB WARNING] No BROADCASTER_TOKEN available; "
+@@ -290,24 +335,44 @@ async def eventsub_listener(writer, broadcaster_id: str):
+                                 event_type = subscription.get("type")
+ 
+                                 if event_type == "channel.raid":
+-                                    if event.get("to_broadcaster_user_id") == broadcaster_id:
++                                    if (
++                                        event.get("to_broadcaster_user_id")
++                                        == broadcaster_id
++                                    ):
+                                         current_stream_id = db.get_current_stream_id()
+                                         if current_stream_id:
+-                                            await handle_raid_in(event, current_stream_id)
++                                            await handle_raid_in(
++                                                event, current_stream_id
++                                            )
+                                         else:
+-                                            print("[RAID IN] Ignoring raid (channel offline).")
++                                            print(
++                                                "[RAID IN] Ignoring raid (channel offline)."
++                                            )
+ 
+-                                    elif event.get("from_broadcaster_user_id") == broadcaster_id:
++                                    elif (
++                                        event.get("from_broadcaster_user_id")
++                                        == broadcaster_id
++                                    ):
+                                         await handle_raid_out(writer, event)
+ 
+-                                elif event_type == "channel.channel_points_custom_reward_redemption.add":
++                                elif (
++                                    event_type
++                                    == "channel.channel_points_custom_reward_redemption.add"
++                                ):
+                                     await handle_redemption_event(writer, "add", event)
+ 
+-                                elif event_type == "channel.channel_points_custom_reward_redemption.update":
+-                                    await handle_redemption_event(writer, "update", event)
++                                elif (
++                                    event_type
++                                    == "channel.channel_points_custom_reward_redemption.update"
++                                ):
++                                    await handle_redemption_event(
++                                        writer, "update", event
++                                    )
+ 
+                             elif message_type == "revocation":
+-                                subscription = data.get("payload", {}).get("subscription", {})
++                                subscription = data.get("payload", {}).get(
++                                    "subscription", {}
++                                )
+                                 print(
+                                     f"[EVENTSUB WARNING] Subscription revoked: "
+                                     f"{subscription.get('type')} status={subscription.get('status')}"
+@@ -316,7 +381,10 @@ async def eventsub_listener(writer, broadcaster_id: str):
+                                 reconnecting = False
+                                 break
+ 
+-                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
++                        elif msg.type in (
++                            aiohttp.WSMsgType.CLOSED,
++                            aiohttp.WSMsgType.ERROR,
++                        ):
+                             print(
+                                 f"[EVENTSUB] WebSocket closed. Code: {ws.close_code}, "
+                                 f"Exception: {ws.exception()}"
+@@ -348,7 +416,9 @@ async def bot_whisper_eventsub_listener():
+         try:
+             bot_token = await validate_or_refresh_token()
+             if not bot_token or not config.BOT_USER_ID:
+-                print("[WHISPER WS ERROR] Missing BOT_TOKEN or BOT_USER_ID. Retrying in 10s...")
++                print(
++                    "[WHISPER WS ERROR] Missing BOT_TOKEN or BOT_USER_ID. Retrying in 10s..."
++                )
+                 await asyncio.sleep(10)
+                 continue
+ 
+@@ -375,7 +445,9 @@ async def bot_whisper_eventsub_listener():
+                     print(f"[WHISPER WS] Connected. Session ID: {session_id}")
+ 
+                     if reconnecting:
+-                        print("[WHISPER WS] Reconnected; whisper subscription transferred.")
++                        print(
++                            "[WHISPER WS] Reconnected; whisper subscription transferred."
++                        )
+                     else:
+                         headers = {
+                             "Client-ID": config.CLIENT_ID,
+@@ -447,49 +519,94 @@ async def bot_whisper_eventsub_listener():
+ 
+                                 if event_type == "user.whisper.message":
+                                     from_id = str(event.get("from_user_id") or "")
+-                                    from_login = (event.get("from_user_login") or "").lower()
+-                                    text = ((event.get("whisper") or {}).get("text") or "").strip()
+-
+-                                    if from_id != str(config.BOT_USER_ID) and config.is_allowed_to_manage_redeems(from_login):
++                                    from_login = (
++                                        event.get("from_user_login") or ""
++                                    ).lower()
++                                    text = (
++                                        (event.get("whisper") or {}).get("text") or ""
++                                    ).strip()
++
++                                    if from_id != str(
++                                        config.BOT_USER_ID
++                                    ) and await is_channel_moderator_or_higher(
++                                        from_id, from_login
++                                    ):
+                                         parts = text.split()
+                                         cmd = parts[0].lower() if parts else ""
+ 
+-                                        if cmd in ("$raiders", "$raidtargets", "raiders", "raidtargets"):
+-                                            replies = await get_live_raiders_summary(parts[1:])
++                                        if cmd in (
++                                            "$raiders",
++                                            "$raidtargets",
++                                            "raiders",
++                                            "raidtargets",
++                                        ):
++                                            replies = await get_live_raiders_summary(
++                                                parts[1:]
++                                            )
+                                             for idx, msg_chunk in enumerate(replies):
+                                                 if idx > 0:
+                                                     await asyncio.sleep(0.4)
+                                                 await send_whisper(from_id, msg_chunk)
+ 
+-                                        elif cmd in ("$check", "check", "$raidcheck", "raidcheck"):
++                                        elif cmd in (
++                                            "$check",
++                                            "check",
++                                            "$raidcheck",
++                                            "raidcheck",
++                                        ):
+                                             target = parts[1] if len(parts) > 1 else ""
+-                                            reply = await check_raid_target_status(target)
++                                            reply = await check_raid_target_status(
++                                                target
++                                            )
+                                             await send_whisper(from_id, reply)
+ 
+-                                        elif cmd in ("$help", "help", "$commands", "commands"):
++                                        elif cmd in (
++                                            "$help",
++                                            "help",
++                                            "$commands",
++                                            "commands",
++                                        ):
++                                            redeem_help = (
++                                                " | $reward / $redeem <list|info|create|clone|edit|reset|delete|confirm|cancel> | $reloadredeems"
++                                                if config.is_allowed_to_manage_redeems(
++                                                    from_login
++                                                )
++                                                else ""
++                                            )
+                                             help_msg = (
+                                                 "Whisper commands: "
+                                                 "raidtargets [extra_users] | "
+                                                 "check <user> | "
+-                                                "$reward / $redeem <list|info|create|clone|edit|reset|delete|confirm|cancel> | "
+                                                 "$cmd <add|edit|delete|list> | "
+-                                                "$autoso <add|del|list> | "
+-                                                "$reloadredeems"
++                                                "$autoso <add|del|list>"
++                                                f"{redeem_help}"
+                                             )
+                                             await send_whisper(from_id, help_msg)
+ 
+                                         elif text.startswith("$"):
+                                             allowed_whisper_cmds = {
+-                                                "reward",
+-                                                "redeem",
+                                                 "cmd",
+-                                                "reloadredeems",
+                                                 "autoso",
+                                                 "raiders",
+                                                 "raids",
++                                                "check",
++                                                "raidcheck",
++                                                "queue",
+                                             }
++                                            if config.is_allowed_to_manage_redeems(
++                                                from_login
++                                            ):
++                                                allowed_whisper_cmds.update(
++                                                    {
++                                                        "reward",
++                                                        "redeem",
++                                                        "reloadredeems",
++                                                    }
++                                                )
++
+                                             bare = cmd.lstrip("$")
+                                             if bare in allowed_whisper_cmds:
++
+                                                 async def _whisper_reply(msg: str):
+                                                     await send_whisper(from_id, msg)
+ 
+@@ -511,7 +628,10 @@ async def bot_whisper_eventsub_listener():
+                                 reconnecting = False
+                                 break
+ 
+-                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
++                        elif msg.type in (
++                            aiohttp.WSMsgType.CLOSED,
++                            aiohttp.WSMsgType.ERROR,
++                        ):
+                             print(
+                                 f"[WHISPER WS] WebSocket closed. Code: {ws.close_code}, "
+                                 f"Exception: {ws.exception()}"
+@@ -530,4 +650,4 @@ async def bot_whisper_eventsub_listener():
+             reconnecting = False
+ 
+         print("[WHISPER WS] Reconnecting in 5 seconds...")
+-        await asyncio.sleep(5)
+\ No newline at end of file
++        await asyncio.sleep(5)
+diff --git a/bot/main.py b/bot/main.py
+index d870250..586f928 100644
+--- a/bot/main.py
++++ b/bot/main.py
+@@ -1,8 +1,13 @@
+ import asyncio
+ 
+-from bot import config
+-from bot import db
+-from bot.auth import validate_or_refresh_token, init_global_twitch_ids
++from bot import config, db
++from bot.auth import init_global_twitch_ids, validate_or_refresh_token
++from bot.commands import handle_command_logic, parse_tags
++from bot.eventsub import (
++    bot_whisper_eventsub_listener,
++    eventsub_listener,
++    stream_monitor_loop,
++)
+ from bot.rewards import pause_startup_reward
+ from bot.twitch_api import (
+     get_current_stream,
+@@ -10,12 +15,6 @@ from bot.twitch_api import (
+     send_announcement,
+     send_chat_as_bot,
+ )
+-from bot.commands import parse_tags, handle_command_logic
+-from bot.eventsub import (
+-    eventsub_listener,
+-    bot_whisper_eventsub_listener,
+-    stream_monitor_loop,
+-)
+ from bot.web import start_web_server
+ 
+ 
+@@ -42,11 +41,7 @@ async def run():
+     print(f"[IRC] Connecting to Twitch IRC for #{config.TARGET_CHANNEL}...")
+     reader, writer = await asyncio.open_connection("irc.chat.twitch.tv", 6667)
+ 
+-    writer.write(
+-        b"CAP REQ :twitch.tv/tags "
+-        b"twitch.tv/commands "
+-        b"twitch.tv/membership\r\n"
+-    )
++    writer.write(b"CAP REQ :twitch.tv/tags twitch.tv/commands twitch.tv/membership\r\n")
+     writer.write(f"PASS oauth:{clean_token}\r\n".encode())
+     writer.write(f"NICK {config.BOT_NICK}\r\n".encode())
+     writer.write(f"JOIN #{config.TARGET_CHANNEL}\r\n".encode())
+@@ -81,7 +76,9 @@ async def run():
+ 
+                 sender_login = ""
+                 if "!" in line:
+-                    sender_login = line.split("!", 1)[0].lstrip("@").split(":")[-1].lower()
++                    sender_login = (
++                        line.split("!", 1)[0].lstrip("@").split(":")[-1].lower()
++                    )
+ 
+                 sender = tags.get("display-name") or sender_login or "Unknown"
+                 if not sender_login:
+@@ -96,10 +93,16 @@ async def run():
+ 
+                 # Auto-Shoutout Friends Check (local chat only)
+                 active_stream_id = db.get_current_stream_id()
+-                if is_local_chat and active_stream_id and db.is_auto_so_friend(sender_login):
++                if (
++                    is_local_chat
++                    and active_stream_id
++                    and db.is_auto_so_friend(sender_login)
++                ):
+                     if not db.has_been_auto_shouted_out(active_stream_id, sender_login):
+                         db.record_auto_shoutout(active_stream_id, sender_login)
+-                        print(f"[AUTO-SO] Triggered automatic shoutout for friend: {sender} ({sender_login})")
++                        print(
++                            f"[AUTO-SO] Triggered automatic shoutout for friend: {sender} ({sender_login})"
++                        )
+ 
+                         _, game_name, bio = await get_stream_info(sender_login)
+                         clean_bio = f" Bio: {bio[:160]}..." if bio else ""
+@@ -143,4 +146,4 @@ async def run():
+         try:
+             await writer.wait_closed()
+         except Exception:
+-            pass
+\ No newline at end of file
++            pass
+diff --git a/bot/raids.py b/bot/raids.py
+index 54dbab0..6f0a89c 100644
+--- a/bot/raids.py
++++ b/bot/raids.py
+@@ -1,16 +1,16 @@
++import asyncio
+ import re
+ import time
+-import asyncio
+-from datetime import datetime, timezone
++from datetime import UTC, datetime
++
+ import aiohttp
+ 
+-from bot import config
+-from bot import db
++from bot import config, db
+ from bot.auth import get_valid_token
+ from bot.twitch_api import (
++    get_channel_chat_modes,
+     get_current_stream,
+     get_stream_info,
+-    get_channel_chat_modes,
+     send_chat_as_bot,
+ )
+ 
+@@ -51,7 +51,9 @@ def get_formatted_raiders() -> str | None:
+     return " | ".join(formatted)
+ 
+ 
+-async def send_raiders_message(writer=None, notify_if_empty: bool = True, reply_fn=None):
++async def send_raiders_message(
++    writer=None, notify_if_empty: bool = True, reply_fn=None
++):
+     raiders_list = get_formatted_raiders()
+     if not raiders_list:
+         if notify_if_empty:
+@@ -60,7 +62,9 @@ async def send_raiders_message(writer=None, notify_if_empty: bool = True, reply_
+             )
+         return
+ 
+-    full_msg = f"Huge thanks to tonight's raiders! Check out their channels: {raiders_list}"
++    full_msg = (
++        f"Huge thanks to tonight's raiders! Check out their channels: {raiders_list}"
++    )
+     if reply_fn is not None and len(full_msg) > 490:
+         for idx in range(0, len(full_msg), 490):
+             if idx > 0:
+@@ -127,14 +131,20 @@ async def log_raid_to_google_sheet(raider_name: str, viewers: int, notes: str =
+                 if resp.status in (200, 302, 303) and (
+                     "Your response has been recorded" in body or "freebird" in body
+                 ):
+-                    print(f"[GOOGLE SHEET SUCCESS] Logged raid from @{raider_name} ({viewers} viewers)")
++                    print(
++                        f"[GOOGLE SHEET SUCCESS] Logged raid from @{raider_name} ({viewers} viewers)"
++                    )
+                 else:
+-                    print(f"[GOOGLE SHEET ERROR] Incoming raid log submission rejected (HTTP {resp.status}).")
++                    print(
++                        f"[GOOGLE SHEET ERROR] Incoming raid log submission rejected (HTTP {resp.status})."
++                    )
+     except Exception as e:
+         print(f"[GOOGLE SHEET EXCEPTION] {e}")
+ 
+ 
+-async def log_outgoing_raid_to_google_sheet(target_name: str, viewers: int, notes: str = ""):
++async def log_outgoing_raid_to_google_sheet(
++    target_name: str, viewers: int, notes: str = ""
++):
+     if not config.GOOGLE_FORM_ID_OUT or not config.FORM_ENTRY_OUT_TARGET:
+         return
+ 
+@@ -163,9 +173,13 @@ async def log_outgoing_raid_to_google_sheet(target_name: str, viewers: int, note
+                 if resp.status in (200, 302, 303) and (
+                     "Your response has been recorded" in body or "freebird" in body
+                 ):
+-                    print(f"[GOOGLE SHEET SUCCESS] Logged outgoing raid to @{target_name} ({viewers} viewers)")
++                    print(
++                        f"[GOOGLE SHEET SUCCESS] Logged outgoing raid to @{target_name} ({viewers} viewers)"
++                    )
+                 else:
+-                    print(f"[GOOGLE SHEET ERROR] Outgoing raid log submission rejected (HTTP {resp.status}).")
++                    print(
++                        f"[GOOGLE SHEET ERROR] Outgoing raid log submission rejected (HTTP {resp.status})."
++                    )
+     except Exception as e:
+         print(f"[GOOGLE SHEET EXCEPTION] Outgoing raid log error: {e}")
+ 
+@@ -196,8 +210,8 @@ def format_stream_uptime(started_at: str | None) -> str:
+     if not started_at:
+         return "unknown uptime"
+     try:
+-        start_dt = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+-        total_mins = max(0, int((datetime.now(timezone.utc) - start_dt).total_seconds() // 60))
++        start_dt = datetime.fromisoformat(started_at)
++        total_mins = max(0, int((datetime.now(UTC) - start_dt).total_seconds() // 60))
+         hours, mins = divmod(total_mins, 60)
+         if hours > 0:
+             return f"{hours}h {mins}m"
+@@ -358,11 +372,13 @@ async def check_raid_target_status(raw_target: str) -> str:
+         if target_game.lower() == host_game.lower():
+             cat_status = f"SAME category ({target_game})"
+         else:
+-            cat_status = f"DIFFERENT category (theirs: {target_game} | ours: {host_game})"
++            cat_status = (
++                f"DIFFERENT category (theirs: {target_game} | ours: {host_game})"
++            )
+     else:
+         cat_status = f"Category: {target_game}"
+ 
+     return (
+         f"{target_name} is LIVE ({viewers} viewers, up {uptime}){rerun_note} — "
+         f"{cat_status} — Chat: {chat_str} — Last raided: {last_raided} — twitch.tv/{target_login}"
+-    )
+\ No newline at end of file
++    )
+diff --git a/bot/redeems.py b/bot/redeems.py
+index 952f06e..d53c3c5 100644
+--- a/bot/redeems.py
++++ b/bot/redeems.py
+@@ -1,6 +1,7 @@
+ import re
+-from pathlib import Path
+ from collections import deque
++from pathlib import Path
++
+ import aiohttp
+ import yaml
+ 
+@@ -8,6 +9,51 @@ from bot import config
+ from bot.twitch_api import get_subscriber_status
+ 
+ 
++def parse_duration_seconds(raw_duration: str | float | None) -> int:
++    """Converts duration strings like '5', '5m', '30s', '1m30s' into total seconds."""
++    if raw_duration is None:
++        return 0
++    s = str(raw_duration).strip().lower()
++    if not s:
++        return 0
++    if s.isdigit():
++        return int(s) * 60
++
++    total = 0
++    matched = False
++    for num, unit in re.findall(r"(\d+)\s*([hms])", s):
++        matched = True
++        val = int(num)
++        if unit == "h":
++            total += val * 3600
++        elif unit == "m":
++            total += val * 60
++        elif unit == "s":
++            total += val
++    if matched:
++        return total
++
++    try:
++        return int(float(s) * 60)
++    except ValueError:
++        return 0
++
++
++def format_duration_compact(total_seconds: int) -> str:
++    """Formats seconds into compact display like '5m', '1m 30s', or '1h 15m'."""
++    if total_seconds <= 0:
++        return "0m"
++    hours, rem = divmod(total_seconds, 3600)
++    mins, secs = divmod(rem, 60)
++    parts = []
++    if hours:
++        parts.append(f"{hours}h")
++    if mins:
++        parts.append(f"{mins}m")
++    if secs:
++        parts.append(f"{secs}s")
++    return " ".join(parts)
++
+ class RedeemConfig:
+     def __init__(self, path: str = config.REDEEMS_CONFIG_PATH):
+         self.path = Path(path)
+@@ -16,6 +62,93 @@ class RedeemConfig:
+         self.processed_ids: deque[str] = deque(maxlen=500)
+         self.reload()
+ 
++    async def resolve_timer_preview(
++        self,
++        reward_title: str,
++        user_id: str = "",
++        user_name: str = "",
++        user_input: str = "",
++        broadcaster_id: str | None = None,
++    ) -> tuple[str, str, str, int] | None:
++        """
++        Resolves (prefix, duration_raw, label, duration_seconds) for a timer reward
++        without marking the redemption as processed. Returns None if not a timer reward.
++        """
++        reward = self.rewards.get(reward_title.strip().lower())
++        if not reward:
++            return None
++
++        action_type = reward.get("type", "timer").strip().lower()
++        if action_type != "timer":
++            return None
++
++        needs_sub_check = any(
++            key in reward
++            for key in (
++                "sub_duration_minutes",
++                "non_sub_duration_minutes",
++                "tier_durations",
++                "sub_command_prefix",
++                "non_sub_command_prefix",
++            )
++        )
++
++        is_sub = False
++        tier = None
++        if needs_sub_check and broadcaster_id and user_id:
++            async with aiohttp.ClientSession() as session:
++                is_sub, tier = await get_subscriber_status(
++                    session=session,
++                    client_id=config.get_broadcaster_client_id(),
++                    broadcaster_id=str(broadcaster_id),
++                    user_id=str(user_id),
++                )
++            print(
++                f"[REDEEM SUB CHECK] user={user_name} ({user_id}) -> "
++                f"is_sub={is_sub}, tier={tier}"
++            )
++
++        label = reward.get("fallback_label", reward_title)
++        for pattern, matched_label in self.triggers:
++            match = pattern.search(user_input or "")
++            if match:
++                if "{word}" in matched_label:
++                    captured_word = (match.groupdict().get("word") or "").strip(
++                        " :-\"'.,!?"
++                    )
++                    if captured_word:
++                        label = matched_label.format(word=captured_word)
++                    else:
++                        label = (
++                            matched_label.replace(": {word}", "")
++                            .replace("{word}", "")
++                            .strip()
++                        )
++                else:
++                    label = matched_label
++                break
++
++        label = (
++            str(label)
++            .replace("{user}", user_name.strip())
++            .replace("{input}", (user_input or "").strip())
++            .strip()
++        )
++
++        prefix, duration_raw = self._resolve_timer_settings(
++            reward, is_sub=is_sub, tier=tier
++        )
++        duration_seconds = parse_duration_seconds(duration_raw)
++        return prefix, duration_raw, label, duration_seconds
++
++    def should_track_in_queue(self, reward_title: str) -> bool:
++        """Returns True if the reward is configured in redeems.yaml and waits for fulfillment."""
++        reward = self.rewards.get(reward_title.strip().lower())
++        if not reward:
++            return False
++        expected_stage = reward.get("trigger_on", "fulfilled").strip().lower()
++        return expected_stage == "fulfilled"
++
+     def reload(self) -> tuple[int, int]:
+         if not self.path.exists():
+             print(f"[REDEEMS] Config file '{self.path}' not found; skipping load.")
+@@ -75,8 +208,8 @@ class RedeemConfig:
+         self,
+         redemption_id: str,
+         reward_title: str,
+-        event_topic: str,      # "add" or "update"
+-        status: str,           # "unfulfilled", "fulfilled", "canceled"
++        event_topic: str,  # "add" or "update"
++        status: str,  # "unfulfilled", "fulfilled", "canceled"
+         user_id: str = "",
+         user_name: str = "",
+         user_input: str = "",
+@@ -146,11 +279,17 @@ class RedeemConfig:
+                 match = pattern.search(user_input or "")
+                 if match:
+                     if "{word}" in matched_label:
+-                        captured_word = (match.groupdict().get("word") or "").strip(" :-\"'.,!?")
++                        captured_word = (match.groupdict().get("word") or "").strip(
++                            " :-\"'.,!?"
++                        )
+                         if captured_word:
+                             label = matched_label.format(word=captured_word)
+                         else:
+-                            label = matched_label.replace(": {word}", "").replace("{word}", "").strip()
++                            label = (
++                                matched_label.replace(": {word}", "")
++                                .replace("{word}", "")
++                                .strip()
++                            )
+                     else:
+                         label = matched_label
+                     break
+@@ -173,4 +312,4 @@ class RedeemConfig:
+         return result_cmd
+ 
+ 
+-redeem_config = RedeemConfig()
+\ No newline at end of file
++redeem_config = RedeemConfig()
+diff --git a/bot/rewards.py b/bot/rewards.py
+index ddefbaa..f680572 100644
+--- a/bot/rewards.py
++++ b/bot/rewards.py
+@@ -1,6 +1,8 @@
+-import re
+ import json
++import re
++
+ import aiohttp
++
+ from bot import config
+ from bot.auth import get_valid_broadcaster_token
+ 
+@@ -26,16 +28,21 @@ async def find_custom_reward(title: str) -> dict | None:
+     headers = {**base_headers, "Authorization": f"Bearer {token}"}
+     url = "https://api.twitch.tv/helix/channel_points/custom_rewards"
+ 
+-    async with aiohttp.ClientSession() as session:
+-        async with session.get(url, headers=headers, params={"broadcaster_id": target_id}) as resp:
+-            if resp.status != 200:
+-                body = await resp.text()
+-                print(f"[REWARD LOOKUP ERROR] ({resp.status}): {body}")
+-                return None
+-            rewards = (await resp.json()).get("data", [])
++    async with aiohttp.ClientSession() as session, session.get(
++        url, headers=headers, params={"broadcaster_id": target_id}
++    ) as resp:
++        if resp.status != 200:
++            body = await resp.text()
++            print(f"[REWARD LOOKUP ERROR] ({resp.status}): {body}")
++            return None
++        rewards = (await resp.json()).get("data", [])
+ 
+     return next(
+-        (r for r in rewards if (r.get("title") or "").strip().lower() == title.strip().lower()),
++        (
++            r
++            for r in rewards
++            if (r.get("title") or "").strip().lower() == title.strip().lower()
++        ),
+         None,
+     )
+ 
+@@ -53,17 +60,21 @@ async def create_custom_reward(payload: dict) -> tuple[bool, str]:
+     headers = {**base_headers, "Authorization": f"Bearer {token}"}
+     url = "https://api.twitch.tv/helix/channel_points/custom_rewards"
+ 
+-    async with aiohttp.ClientSession() as session:
+-        async with session.post(
++    async with (
++        aiohttp.ClientSession() as session,
++        session.post(
+             url, headers=headers, params={"broadcaster_id": target_id}, json=create_body
+-        ) as resp:
+-            body = await resp.text()
+-            if resp.status != 200:
+-                return False, f"Twitch rejected create ({resp.status}): {body}"
+-            created = json.loads(body).get("data", [{}])[0]
++        ) as resp,
++    ):
++        body = await resp.text()
++        if resp.status != 200:
++            return False, f"Twitch rejected create ({resp.status}): {body}"
++        created = json.loads(body).get("data", [{}])[0]
+ 
+     if initial_paused is True and created.get("id"):
+-        await update_custom_reward(created["id"], created.get("title", ""), {"is_paused": True})
++        await update_custom_reward(
++            created["id"], created.get("title", ""), {"is_paused": True}
++        )
+ 
+     return True, f"Created '{created.get('title')}' (cost: {created.get('cost')})."
+ 
+@@ -105,7 +116,9 @@ async def clone_custom_reward(title: str, suffix: str = " (Bot)") -> tuple[bool,
+     return await create_custom_reward(payload)
+ 
+ 
+-async def update_custom_reward(reward_id: str, reward_title: str, updates: dict) -> tuple[bool, str]:
++async def update_custom_reward(
++    reward_id: str, reward_title: str, updates: dict
++) -> tuple[bool, str]:
+     """Updates an existing bot-owned custom reward via PATCH."""
+     target_id, base_headers = _reward_headers()
+     token = await get_valid_broadcaster_token()
+@@ -117,13 +130,18 @@ async def update_custom_reward(reward_id: str, reward_title: str, updates: dict)
+     params = {"broadcaster_id": target_id, "id": reward_id}
+ 
+     async with aiohttp.ClientSession() as session:
+-        async with session.patch(url, headers=headers, params=params, json=updates) as resp:
++        async with session.patch(
++            url, headers=headers, params=params, json=updates
++        ) as resp:
+             body = await resp.text()
+             if resp.status == 200:
+                 updated = json.loads(body).get("data", [{}])[0]
+                 return True, f"Updated '{updated.get('title', reward_title)}'."
+             if resp.status == 403:
+-                return False, f"Cannot edit '{reward_title}'—it wasn't created by this bot's Client ID (clone it first)."
++                return (
++                    False,
++                    f"Cannot edit '{reward_title}'—it wasn't created by this bot's Client ID (clone it first).",
++                )
+             return False, f"Twitch rejected edit ({resp.status}): {body}"
+ 
+ 
+@@ -144,7 +162,10 @@ async def delete_custom_reward(reward_id: str, reward_title: str) -> tuple[bool,
+                 return True, f"Deleted reward '{reward_title}'."
+             body = await resp.text()
+             if resp.status == 403:
+-                return False, f"Cannot delete '{reward_title}'—it wasn't created by this bot's Client ID."
++                return (
++                    False,
++                    f"Cannot delete '{reward_title}'—it wasn't created by this bot's Client ID.",
++                )
+             return False, f"Twitch rejected delete ({resp.status}): {body}"
+ 
+ 
+@@ -155,10 +176,14 @@ async def pause_startup_reward():
+ 
+     reward = await find_custom_reward(config.STARTUP_PAUSE_REWARD)
+     if not reward:
+-        print(f"[REWARDS WARNING] Startup reward '{config.STARTUP_PAUSE_REWARD}' not found.")
++        print(
++            f"[REWARDS WARNING] Startup reward '{config.STARTUP_PAUSE_REWARD}' not found."
++        )
+         return
+ 
+-    ok, msg = await update_custom_reward(reward["id"], reward["title"], {"is_paused": True})
++    ok, msg = await update_custom_reward(
++        reward["id"], reward["title"], {"is_paused": True}
++    )
+     prefix = "[REWARDS SUCCESS]" if ok else "[REWARDS ERROR]"
+     print(f"{prefix} {msg}")
+ 
+@@ -202,9 +227,15 @@ async def reset_reward_stream_limit(
+         },
+     )
+     if not ok:
+-        return False, f"Disabled stream limit on '{reward_title}', but failed to re-enable: {msg}"
+-
+-    return True, f"Reset per-stream redemption count for '{reward_title}' (limit: {max_per_stream})."
++        return (
++            False,
++            f"Disabled stream limit on '{reward_title}', but failed to re-enable: {msg}",
++        )
++
++    return (
++        True,
++        f"Reset per-stream redemption count for '{reward_title}' (limit: {max_per_stream}).",
++    )
+ 
+ 
+ def parse_reward_kv_args(tokens: list[str]) -> dict:
+@@ -307,4 +338,4 @@ def parse_reward_kv_args(tokens: list[str]) -> dict:
+                 raise ValueError(f"Invalid boolean for {k}: {v}")
+             updates["is_max_per_user_per_stream_enabled"] = bool_map[v_low]
+ 
+-    return updates
+\ No newline at end of file
++    return updates
+diff --git a/bot/twitch_api.py b/bot/twitch_api.py
+index 826ebe8..dba8e00 100644
+--- a/bot/twitch_api.py
++++ b/bot/twitch_api.py
+@@ -1,10 +1,14 @@
++import time
++
+ import aiohttp
++
+ from bot import config
+ from bot.auth import (
+-    get_valid_token,
+-    refresh_oauth_token,
+     get_app_access_token,
+     get_valid_broadcaster_token,
++    get_valid_token,
++    refresh_oauth_token,
++    validate_or_refresh_broadcaster_token,
+ )
+ 
+ 
+@@ -54,31 +58,33 @@ async def get_current_stream(username: str) -> dict | None:
+         "Authorization": f"Bearer {clean_token}",
+     }
+ 
+-    async with aiohttp.ClientSession() as session:
+-        async with session.get(
++    async with (
++        aiohttp.ClientSession() as session,
++        session.get(
+             "https://api.twitch.tv/helix/streams",
+             params={"user_login": username},
+             headers=headers,
+-        ) as resp:
+-            if resp.status == 401:
+-                new_token = await refresh_oauth_token()
+-                if new_token:
+-                    headers["Authorization"] = f"Bearer {new_token.replace('oauth:', '')}"
+-                    async with session.get(
+-                        "https://api.twitch.tv/helix/streams",
+-                        params={"user_login": username},
+-                        headers=headers,
+-                    ) as retry_resp:
+-                        if retry_resp.status == 200:
+-                            data = await retry_resp.json()
+-                            return data["data"][0] if data.get("data") else None
+-                return None
+-
+-            if resp.status != 200:
+-                return None
+-
+-            data = await resp.json()
+-            return data["data"][0] if data.get("data") else None
++        ) as resp,
++    ):
++        if resp.status == 401:
++            new_token = await refresh_oauth_token()
++            if new_token:
++                headers["Authorization"] = f"Bearer {new_token.replace('oauth:', '')}"
++                async with session.get(
++                    "https://api.twitch.tv/helix/streams",
++                    params={"user_login": username},
++                    headers=headers,
++                ) as retry_resp:
++                    if retry_resp.status == 200:
++                        data = await retry_resp.json()
++                        return data["data"][0] if data.get("data") else None
++            return None
++
++        if resp.status != 200:
++            return None
++
++        data = await resp.json()
++        return data["data"][0] if data.get("data") else None
+ 
+ 
+ async def get_channel_chat_modes(
+@@ -138,7 +144,9 @@ async def get_subscriber_status(
+ 
+     token = await get_valid_broadcaster_token()
+     if not token:
+-        print("[SUB CHECK] No valid broadcaster token available; defaulting to non-sub.")
++        print(
++            "[SUB CHECK] No valid broadcaster token available; defaulting to non-sub."
++        )
+         return False, None
+ 
+     req_client_id = config.get_broadcaster_client_id() or client_id or config.CLIENT_ID
+@@ -185,9 +193,10 @@ async def send_announcement(
+     }
+     payload = {"message": message_text, "color": color}
+ 
+-    async with aiohttp.ClientSession() as session, session.post(
+-        url, headers=headers, json=payload
+-    ) as resp:
++    async with (
++        aiohttp.ClientSession() as session,
++        session.post(url, headers=headers, json=payload) as resp,
++    ):
+         if resp.status == 204:
+             print("[API SUCCESS] Announcement banner sent!")
+             return True
+@@ -198,7 +207,11 @@ async def send_announcement(
+ 
+ 
+ async def send_native_shoutout(to_broadcaster_id: str) -> bool:
+-    if not config.BROADCASTER_USER_ID or not config.BOT_USER_ID or not to_broadcaster_id:
++    if (
++        not config.BROADCASTER_USER_ID
++        or not config.BOT_USER_ID
++        or not to_broadcaster_id
++    ):
+         return False
+ 
+     token = await get_valid_token()
+@@ -217,14 +230,20 @@ async def send_native_shoutout(to_broadcaster_id: str) -> bool:
+     async with aiohttp.ClientSession() as session:
+         async with session.post(url, params=params, headers=headers) as resp:
+             if resp.status == 204:
+-                print(f"[SHOUTOUT SUCCESS] Native Twitch shoutout sent for user ID {to_broadcaster_id}!")
++                print(
++                    f"[SHOUTOUT SUCCESS] Native Twitch shoutout sent for user ID {to_broadcaster_id}!"
++                )
+                 return True
+             if resp.status == 400:
+                 body = await resp.text()
+-                print(f"[SHOUTOUT SKIPPED] Channel offline or invalid target (400): {body}")
++                print(
++                    f"[SHOUTOUT SKIPPED] Channel offline or invalid target (400): {body}"
++                )
+                 return False
+             if resp.status == 429:
+-                print("[SHOUTOUT COOLDOWN] Twitch shoutout rate limit / cooldown active (429).")
++                print(
++                    "[SHOUTOUT COOLDOWN] Twitch shoutout rate limit / cooldown active (429)."
++                )
+                 return False
+ 
+             body = await resp.text()
+@@ -234,7 +253,11 @@ async def send_native_shoutout(to_broadcaster_id: str) -> bool:
+ 
+ async def send_whisper(to_user_id: str, message_text: str) -> bool:
+     """Sends a Twitch whisper from BOT_USER_ID via Helix API."""
+-    if not config.BOT_USER_ID or not to_user_id or str(to_user_id) == str(config.BOT_USER_ID):
++    if (
++        not config.BOT_USER_ID
++        or not to_user_id
++        or str(to_user_id) == str(config.BOT_USER_ID)
++    ):
+         return False
+ 
+     token = await get_valid_token()
+@@ -251,14 +274,15 @@ async def send_whisper(to_user_id: str, message_text: str) -> bool:
+     }
+     payload = {"message": message_text[:500]}
+ 
+-    async with aiohttp.ClientSession() as session:
+-        async with session.post(url, params=params, headers=headers, json=payload) as resp:
+-            if resp.status == 204:
+-                print(f"[WHISPER SUCCESS] Sent reply to user ID {to_user_id}")
+-                return True
+-            body = await resp.text()
+-            print(f"[WHISPER ERROR] ({resp.status}): {body}")
+-            return False
++    async with aiohttp.ClientSession() as session, session.post(
++        url, params=params, headers=headers, json=payload
++    ) as resp:
++        if resp.status == 204:
++            print(f"[WHISPER SUCCESS] Sent reply to user ID {to_user_id}")
++            return True
++        body = await resp.text()
++        print(f"[WHISPER ERROR] ({resp.status}): {body}")
++        return False
+ 
+ 
+ async def send_chat(writer, message: str):
+@@ -310,4 +334,79 @@ async def send_chat_as_bot(message_text: str, writer=None, reply_fn=None) -> boo
+             if writer:
+                 print("[CHAT FALLBACK] Sending via IRC...")
+                 await send_chat(writer, message_text)
+-            return False
+\ No newline at end of file
++            return False
++
++
++_cached_mod_ids: set[str] = set()
++_cached_mods_expires_at: float = 0.0
++
++
++async def is_channel_moderator_or_higher(user_id: str, user_login: str = "") -> bool:
++    """
++    Returns True if user_id is the broadcaster, the bot, in REDEEMS_ALLOWED_USERS,
++    or a current channel moderator (cached for 5 minutes via GET /helix/moderation/moderators).
++    """
++    global _cached_mod_ids, _cached_mods_expires_at
++
++    uid = str(user_id or "").strip()
++    login = (user_login or "").strip().lower().lstrip("@")
++
++    if not uid and not login:
++        return False
++
++    if uid and uid in {
++        str(config.BROADCASTER_USER_ID or ""),
++        str(config.BOT_USER_ID or ""),
++    }:
++        return True
++    if login and (
++        login in {config.TARGET_CHANNEL, config.BOT_NICK}
++        or config.is_allowed_to_manage_redeems(login)
++    ):
++        return True
++
++    now = time.time()
++    if now >= _cached_mods_expires_at:
++        token = await validate_or_refresh_broadcaster_token()
++        if token and config.BROADCASTER_USER_ID:
++            clean_token = token.replace("oauth:", "").strip()
++            headers = {
++                "Client-ID": config.get_broadcaster_client_id(),
++                "Authorization": f"Bearer {clean_token}",
++            }
++            fetched_ids: set[str] = set()
++            cursor = None
++            try:
++                async with aiohttp.ClientSession() as session:
++                    while True:
++                        params = {
++                            "broadcaster_id": str(config.BROADCASTER_USER_ID),
++                            "first": "100",
++                        }
++                        if cursor:
++                            params["after"] = cursor
++                        async with session.get(
++                            "https://api.twitch.tv/helix/moderation/moderators",
++                            headers=headers,
++                            params=params,
++                        ) as resp:
++                            if resp.status != 200:
++                                body = await resp.text()
++                                print(
++                                    f"[MODS CACHE WARNING] Failed to fetch moderators ({resp.status}): {body}"
++                                )
++                                break
++                            payload = await resp.json()
++                            for entry in payload.get("data", []):
++                                if entry.get("user_id"):
++                                    fetched_ids.add(str(entry["user_id"]))
++                            cursor = (payload.get("pagination") or {}).get("cursor")
++                            if not cursor:
++                                break
++                if fetched_ids or not _cached_mod_ids:
++                    _cached_mod_ids = fetched_ids
++                _cached_mods_expires_at = now + 300
++            except Exception as e:
++                print(f"[MODS CACHE ERROR] {type(e).__name__}: {e}")
++
++    return uid in _cached_mod_ids
+diff --git a/bot/web.py b/bot/web.py
+index 4f8a9f4..a1e997c 100644
+--- a/bot/web.py
++++ b/bot/web.py
+@@ -1,27 +1,25 @@
+-import os
+-import re
+-import hmac
+-import json
+-import time
+ import base64
+ import hashlib
++import hmac
++import json
++import re
+ import secrets
++import time
+ from pathlib import Path
+ from urllib.parse import urlencode
+ 
+-import yaml
+ import aiohttp
++import yaml
+ from aiohttp import web
+ 
+-from bot import config
+-from bot import db
++from bot import config, db
+ from bot.redeems import redeem_config
+ from bot.rewards import (
+-    list_manageable_rewards,
+     create_custom_reward,
+-    update_custom_reward,
+     delete_custom_reward,
++    list_manageable_rewards,
+     reset_reward_stream_limit,
++    update_custom_reward,
+ )
+ 
+ COOKIE_NAME = "toasty_bot_session"
+@@ -50,7 +48,9 @@ def _decode_session(cookie_val: str | None) -> dict | None:
+     if not cookie_val or "." not in cookie_val:
+         return None
+     b64, sig = cookie_val.rsplit(".", 1)
+-    expected = hmac.new(_get_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
++    expected = hmac.new(
++        _get_signing_key(), b64.encode("ascii"), hashlib.sha256
++    ).hexdigest()
+     if not hmac.compare_digest(sig, expected):
+         return None
+     try:
+@@ -74,7 +74,9 @@ def _require_auth(request: web.Request) -> dict:
+         )
+     if request.method in ("POST", "PATCH", "DELETE"):
+         csrf_header = request.headers.get("X-CSRF-Token", "")
+-        if not csrf_header or not hmac.compare_digest(csrf_header, session.get("csrf", "")):
++        if not csrf_header or not hmac.compare_digest(
++            csrf_header, session.get("csrf", "")
++        ):
+             raise web.HTTPForbidden(
+                 text=json.dumps({"ok": False, "error": "Invalid CSRF token"}),
+                 content_type="application/json",
+@@ -92,7 +94,9 @@ def _resolve_redirect_uri(request: web.Request) -> str:
+ 
+ async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
+     """Queries Twitch Helix /streams in batches of 100 and maps lowercase login -> stream dict."""
+-    unique = list(dict.fromkeys(u.strip().lower().lstrip("@") for u in logins if u.strip()))
++    unique = list(
++        dict.fromkeys(u.strip().lower().lstrip("@") for u in logins if u.strip())
++    )
+     if not unique or not config.CLIENT_ID:
+         return {}
+ 
+@@ -109,7 +113,9 @@ async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
+         for i in range(0, len(unique), 100):
+             batch = unique[i : i + 100]
+             params = [("user_login", login) for login in batch]
+-            async with http.get("https://api.twitch.tv/helix/streams", headers=headers, params=params) as resp:
++            async with http.get(
++                "https://api.twitch.tv/helix/streams", headers=headers, params=params
++            ) as resp:
+                 if resp.status != 200:
+                     continue
+                 for s in (await resp.json()).get("data", []):
+@@ -120,7 +126,9 @@ async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
+ def _get_historical_raiders() -> dict[str, int]:
+     """Reads all past raiders and their total raid counts from SQLite."""
+     try:
+-        db.cursor.execute("SELECT raider_name, COUNT(*) FROM raids GROUP BY LOWER(raider_name)")
++        db.cursor.execute(
++            "SELECT raider_name, COUNT(*) FROM raids GROUP BY LOWER(raider_name)"
++        )
+         return {row[0].lower(): row[1] for row in db.cursor.fetchall() if row[0]}
+     except Exception:
+         return {}
+@@ -130,6 +138,7 @@ def _get_historical_raiders() -> dict[str, int]:
+ # Twitch OAuth Routes
+ # ------------------------------------------------------------
+ 
++
+ async def handle_index(request: web.Request) -> web.Response:
+     session = _decode_session(request.cookies.get(COOKIE_NAME))
+     if not session:
+@@ -145,7 +154,9 @@ async def handle_index(request: web.Request) -> web.Response:
+ 
+ async def handle_login(request: web.Request) -> web.Response:
+     if not config.CLIENT_ID or not config.CLIENT_SECRET:
+-        return web.Response(text="CLIENT_ID or CLIENT_SECRET missing in .env", status=500)
++        return web.Response(
++            text="CLIENT_ID or CLIENT_SECRET missing in .env", status=500
++        )
+ 
+     now = time.time()
+     for k, exp in list(OAUTH_STATES.items()):
+@@ -155,12 +166,14 @@ async def handle_login(request: web.Request) -> web.Response:
+     state = secrets.token_urlsafe(24)
+     OAUTH_STATES[state] = now + 600
+ 
+-    params = urlencode({
+-        "client_id": config.CLIENT_ID,
+-        "redirect_uri": _resolve_redirect_uri(request),
+-        "response_type": "code",
+-        "state": state,
+-    })
++    params = urlencode(
++        {
++            "client_id": config.CLIENT_ID,
++            "redirect_uri": _resolve_redirect_uri(request),
++            "response_type": "code",
++            "state": state,
++        }
++    )
+     raise web.HTTPFound(f"https://id.twitch.tv/oauth2/authorize?{params}")
+ 
+ 
+@@ -173,7 +186,9 @@ async def handle_callback(request: web.Request) -> web.Response:
+     state = request.query.get("state", "")
+     exp = OAUTH_STATES.pop(state, None)
+     if not code or not exp or exp < time.time():
+-        return web.Response(text="Invalid or expired OAuth state. Try logging in again.", status=400)
++        return web.Response(
++            text="Invalid or expired OAuth state. Try logging in again.", status=400
++        )
+ 
+     redirect_uri = _resolve_redirect_uri(request)
+     async with aiohttp.ClientSession() as http:
+@@ -189,7 +204,9 @@ async def handle_callback(request: web.Request) -> web.Response:
+         ) as resp:
+             if resp.status != 200:
+                 body = await resp.text()
+-                return web.Response(text=f"Token exchange failed ({resp.status}): {body}", status=400)
++                return web.Response(
++                    text=f"Token exchange failed ({resp.status}): {body}", status=400
++                )
+             token_data = await resp.json()
+ 
+         user_token = token_data["access_token"]
+@@ -216,17 +233,18 @@ async def handle_callback(request: web.Request) -> web.Response:
+             status=403,
+         )
+ 
+-    session_cookie = _encode_session({
+-        "login": login,
+-        "display_name": display_name,
+-        "csrf": secrets.token_hex(16),
+-        "exp": int(time.time()) + SESSION_TTL,
+-    })
+-
+-    is_secure = (
+-        request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
+-        or redirect_uri.startswith("https://")
++    session_cookie = _encode_session(
++        {
++            "login": login,
++            "display_name": display_name,
++            "csrf": secrets.token_hex(16),
++            "exp": int(time.time()) + SESSION_TTL,
++        }
+     )
++
++    is_secure = request.headers.get(
++        "X-Forwarded-Proto", request.scheme
++    ) == "https" or redirect_uri.startswith("https://")
+     resp = web.HTTPFound("/")
+     resp.set_cookie(
+         COOKIE_NAME,
+@@ -250,30 +268,36 @@ async def handle_logout(request: web.Request) -> web.Response:
+ # JSON API Endpoints
+ # ------------------------------------------------------------
+ 
++
+ async def api_status(request: web.Request) -> web.Response:
+     _require_auth(request)
+     stream_id = db.get_current_stream_id()
+     raids = db.get_stream_raids(stream_id) if stream_id else []
+-    return web.json_response({
+-        "ok": True,
+-        "channel": config.TARGET_CHANNEL,
+-        "bot": config.BOT_NICK,
+-        "stream_id": stream_id,
+-        "tonight_raids": [{"raider": r, "viewers": v} for r, v in raids],
+-        "redeems_count": len(redeem_config.rewards),
+-        "triggers_count": len(redeem_config.triggers),
+-    })
++    return web.json_response(
++        {
++            "ok": True,
++            "channel": config.TARGET_CHANNEL,
++            "bot": config.BOT_NICK,
++            "stream_id": stream_id,
++            "tonight_raids": [{"raider": r, "viewers": v} for r, v in raids],
++            "redeems_count": len(redeem_config.rewards),
++            "triggers_count": len(redeem_config.triggers),
++        }
++    )
+ 
+ 
+ # --- Custom Commands ---
+ 
++
+ async def api_commands_list(request: web.Request) -> web.Response:
+     _require_auth(request)
+     rows = db.get_all_custom_commands()
+-    return web.json_response({
+-        "ok": True,
+-        "commands": [{"name": n, "response": r} for n, r in rows],
+-    })
++    return web.json_response(
++        {
++            "ok": True,
++            "commands": [{"name": n, "response": r} for n, r in rows],
++        }
++    )
+ 
+ 
+ async def api_commands_save(request: web.Request) -> web.Response:
+@@ -282,7 +306,9 @@ async def api_commands_save(request: web.Request) -> web.Response:
+     name = (body.get("name") or "").strip().lower().lstrip("$!")
+     response = (body.get("response") or "").strip()
+     if not name or not response:
+-        return web.json_response({"ok": False, "error": "Command name and response required."}, status=400)
++        return web.json_response(
++            {"ok": False, "error": "Command name and response required."}, status=400
++        )
+     db.upsert_custom_command(name, response)
+     return web.json_response({"ok": True})
+ 
+@@ -296,6 +322,7 @@ async def api_commands_delete(request: web.Request) -> web.Response:
+ 
+ # --- Auto-SO Friends ---
+ 
++
+ async def api_autoso_list(request: web.Request) -> web.Response:
+     _require_auth(request)
+     return web.json_response({"ok": True, "friends": db.get_auto_so_friends()})
+@@ -306,7 +333,9 @@ async def api_autoso_add(request: web.Request) -> web.Response:
+     body = await request.json()
+     username = (body.get("username") or "").strip().lower().lstrip("@")
+     if not username:
+-        return web.json_response({"ok": False, "error": "Username required."}, status=400)
++        return web.json_response(
++            {"ok": False, "error": "Username required."}, status=400
++        )
+     db.add_auto_so_friend(username, session["login"])
+     return web.json_response({"ok": True})
+ 
+@@ -320,6 +349,7 @@ async def api_autoso_delete(request: web.Request) -> web.Response:
+ 
+ # --- redeems.yaml Editor & Visual Rule Builder ---
+ 
++
+ async def api_redeems_get(request: web.Request) -> web.Response:
+     _require_auth(request)
+     path = Path(config.REDEEMS_CONFIG_PATH)
+@@ -330,13 +360,15 @@ async def api_redeems_get(request: web.Request) -> web.Response:
+         parsed = {}
+     if not isinstance(parsed, dict):
+         parsed = {}
+-    return web.json_response({
+-        "ok": True,
+-        "yaml": raw,
+-        "data": parsed,
+-        "rewards_count": len(redeem_config.rewards),
+-        "triggers_count": len(redeem_config.triggers),
+-    })
++    return web.json_response(
++        {
++            "ok": True,
++            "yaml": raw,
++            "data": parsed,
++            "rewards_count": len(redeem_config.rewards),
++            "triggers_count": len(redeem_config.triggers),
++        }
++    )
+ 
+ 
+ async def api_redeems_save(request: web.Request) -> web.Response:
+@@ -352,14 +384,20 @@ async def api_redeems_save(request: web.Request) -> web.Response:
+             pat = (tr.get("pattern") or "").strip()
+             if not pat:
+                 return web.json_response(
+-                    {"ok": False, "error": f"Trigger #{idx + 1} is missing a regex pattern."},
++                    {
++                        "ok": False,
++                        "error": f"Trigger #{idx + 1} is missing a regex pattern.",
++                    },
+                     status=400,
+                 )
+             try:
+                 re.compile(pat)
+             except re.error as e:
+                 return web.json_response(
+-                    {"ok": False, "error": f"Invalid regex in Trigger #{idx + 1} ({tr.get('label', '')}): {e}"},
++                    {
++                        "ok": False,
++                        "error": f"Invalid regex in Trigger #{idx + 1} ({tr.get('label', '')}): {e}",
++                    },
+                     status=400,
+                 )
+ 
+@@ -373,28 +411,39 @@ async def api_redeems_save(request: web.Request) -> web.Response:
+         try:
+             parsed = yaml.safe_load(raw_yaml)
+             if parsed is not None and not isinstance(parsed, dict):
+-                return web.json_response({"ok": False, "error": "Top-level YAML must be a mapping."}, status=400)
++                return web.json_response(
++                    {"ok": False, "error": "Top-level YAML must be a mapping."},
++                    status=400,
++                )
+         except yaml.YAMLError as e:
+-            return web.json_response({"ok": False, "error": f"YAML syntax error: {e}"}, status=400)
++            return web.json_response(
++                {"ok": False, "error": f"YAML syntax error: {e}"}, status=400
++            )
+ 
+     path = Path(config.REDEEMS_CONFIG_PATH)
+     path.write_text(raw_yaml, encoding="utf-8")
+     r_count, t_count = redeem_config.reload()
+-    return web.json_response({
+-        "ok": True,
+-        "yaml": raw_yaml,
+-        "message": f"Saved and reloaded ({r_count} rewards, {t_count} triggers).",
+-    })
++    return web.json_response(
++        {
++            "ok": True,
++            "yaml": raw_yaml,
++            "message": f"Saved and reloaded ({r_count} rewards, {t_count} triggers).",
++        }
++    )
+ 
+ 
+ # --- Channel Point Rewards ---
+ 
++
+ async def api_rewards_list(request: web.Request) -> web.Response:
+     _require_auth(request)
+     rewards = await list_manageable_rewards()
+     if rewards is None:
+         return web.json_response(
+-            {"ok": False, "error": "Could not fetch rewards from Twitch (check BROADCASTER_TOKEN)."},
++            {
++                "ok": False,
++                "error": "Could not fetch rewards from Twitch (check BROADCASTER_TOKEN).",
++            },
+             status=502,
+         )
+     return web.json_response({"ok": True, "rewards": rewards})
+@@ -406,7 +455,9 @@ async def api_rewards_create(request: web.Request) -> web.Response:
+     title = (body.get("title") or "").strip()[:45]
+     cost = int(body.get("cost") or 0)
+     if not title or cost < 1:
+-        return web.json_response({"ok": False, "error": "Title and cost >= 1 required."}, status=400)
++        return web.json_response(
++            {"ok": False, "error": "Title and cost >= 1 required."}, status=400
++        )
+ 
+     payload: dict = {
+         "title": title,
+@@ -471,9 +522,14 @@ async def api_rewards_delete(request: web.Request) -> web.Response:
+ 
+ # --- Raid Scouting ---
+ 
++
+ async def api_raids_live(request: web.Request) -> web.Response:
+     _require_auth(request)
+-    extra = [u.strip().lower().lstrip("@") for u in (request.query.get("extra") or "").split() if u.strip()]
++    extra = [
++        u.strip().lower().lstrip("@")
++        for u in (request.query.get("extra") or "").split()
++        if u.strip()
++    ]
+     raid_counts = _get_historical_raiders()
+     candidates = list(dict.fromkeys([*raid_counts.keys(), *extra]))
+ 
+@@ -486,16 +542,18 @@ async def api_raids_live(request: web.Request) -> web.Response:
+         stream = live_map.get(login)
+         if not stream:
+             continue
+-        items.append({
+-            "user": stream.get("user_login", login),
+-            "display_name": stream.get("user_name", login),
+-            "status": "Live",
+-            "game": stream.get("game_name") or "No Category",
+-            "title": stream.get("title") or "",
+-            "viewers": f"{stream.get('viewer_count', 0):,}",
+-            "viewer_num": stream.get("viewer_count", 0),
+-            "raids": str(raid_counts.get(login, 0)),
+-        })
++        items.append(
++            {
++                "user": stream.get("user_login", login),
++                "display_name": stream.get("user_name", login),
++                "status": "Live",
++                "game": stream.get("game_name") or "No Category",
++                "title": stream.get("title") or "",
++                "viewers": f"{stream.get('viewer_count', 0):,}",
++                "viewer_num": stream.get("viewer_count", 0),
++                "raids": str(raid_counts.get(login, 0)),
++            }
++        )
+ 
+     items.sort(key=lambda x: (-int(x["raids"]), -x["viewer_num"]))
+     return web.json_response({"ok": True, "items": items})
+@@ -505,7 +563,9 @@ async def api_raids_check(request: web.Request) -> web.Response:
+     _require_auth(request)
+     target = (request.query.get("user") or "").strip().lower().lstrip("@")
+     if not target:
+-        return web.json_response({"ok": False, "error": "Username required."}, status=400)
++        return web.json_response(
++            {"ok": False, "error": "Username required."}, status=400
++        )
+ 
+     raid_counts = _get_historical_raiders()
+     live_map = await _fetch_live_streams_map([target])
+@@ -539,6 +599,7 @@ async def api_raids_check(request: web.Request) -> web.Response:
+ # Server Lifecycle
+ # ------------------------------------------------------------
+ 
++
+ def create_web_app() -> web.Application:
+     app = web.Application()
+     app.router.add_get("/", handle_index)
+@@ -580,7 +641,9 @@ async def start_web_server() -> web.AppRunner | None:
+     await runner.setup()
+     site = web.TCPSite(runner, config.WEB_HOST, config.WEB_PORT)
+     await site.start()
+-    print(f"[WEB] Config dashboard listening on http://{config.WEB_HOST}:{config.WEB_PORT}")
++    print(
++        f"[WEB] Config dashboard listening on http://{config.WEB_HOST}:{config.WEB_PORT}"
++    )
+     return runner
+ 
+ 
+@@ -1535,4 +1598,4 @@ loadAutoSo();
+ </script>
+ </body>
+ </html>
+-"""
+\ No newline at end of file
++"""

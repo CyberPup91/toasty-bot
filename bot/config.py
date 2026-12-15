@@ -1,4 +1,5 @@
 import os
+
 from dotenv import load_dotenv, set_key
 
 ENV_PATH = ".env"
@@ -57,11 +58,17 @@ BROADCASTER_USER_ID: str | None = None
 BOT_USER_ID: str | None = None
 
 # Web Config Dashboard (optional; enabled when WEB_REDIRECT_URI is set or WEB_ENABLED=true)
-WEB_ENABLED = (os.getenv("WEB_ENABLED") or "true").strip().lower() in ("1", "true", "yes", "on")
+WEB_ENABLED = (os.getenv("WEB_ENABLED") or "true").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 WEB_HOST = (os.getenv("WEB_HOST") or "0.0.0.0").strip()
 WEB_PORT = int(os.getenv("WEB_PORT") or 8080)
 WEB_REDIRECT_URI = (os.getenv("WEB_REDIRECT_URI") or "").strip()
 WEB_SESSION_SECRET = (os.getenv("WEB_SESSION_SECRET") or "").strip()
+
 
 def update_env_file(key: str, value: str, env_path: str = ENV_PATH):
     """Persists updated keys back to .env on disk and process memory."""
@@ -84,14 +91,9 @@ def get_broadcaster_client_id() -> str:
 
 def is_privileged_user(sender: str, tags: dict) -> bool:
     raw_badges = tags.get("badges", "")
-    badge_names = {
-        entry.split("/", 1)[0]
-        for entry in raw_badges.split(",")
-        if entry
-    }
-    is_mod = (
-        tags.get("mod") == "1"
-        or bool(badge_names & {"broadcaster", "moderator", "lead_moderator"})
+    badge_names = {entry.split("/", 1)[0] for entry in raw_badges.split(",") if entry}
+    is_mod = tags.get("mod") == "1" or bool(
+        badge_names & {"broadcaster", "moderator", "lead_moderator"}
     )
     is_owner = sender.lower() in [BOT_NICK, TARGET_CHANNEL]
     return is_mod or is_owner

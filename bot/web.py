@@ -1,27 +1,25 @@
-import os
-import re
-import hmac
-import json
-import time
 import base64
 import hashlib
+import hmac
+import json
+import re
 import secrets
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 
-import yaml
 import aiohttp
+import yaml
 from aiohttp import web
 
-from bot import config
-from bot import db
+from bot import config, db
 from bot.redeems import redeem_config
 from bot.rewards import (
-    list_manageable_rewards,
     create_custom_reward,
-    update_custom_reward,
     delete_custom_reward,
+    list_manageable_rewards,
     reset_reward_stream_limit,
+    update_custom_reward,
 )
 
 COOKIE_NAME = "toasty_bot_session"
@@ -50,7 +48,9 @@ def _decode_session(cookie_val: str | None) -> dict | None:
     if not cookie_val or "." not in cookie_val:
         return None
     b64, sig = cookie_val.rsplit(".", 1)
-    expected = hmac.new(_get_signing_key(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    expected = hmac.new(
+        _get_signing_key(), b64.encode("ascii"), hashlib.sha256
+    ).hexdigest()
     if not hmac.compare_digest(sig, expected):
         return None
     try:
@@ -74,7 +74,9 @@ def _require_auth(request: web.Request) -> dict:
         )
     if request.method in ("POST", "PATCH", "DELETE"):
         csrf_header = request.headers.get("X-CSRF-Token", "")
-        if not csrf_header or not hmac.compare_digest(csrf_header, session.get("csrf", "")):
+        if not csrf_header or not hmac.compare_digest(
+            csrf_header, session.get("csrf", "")
+        ):
             raise web.HTTPForbidden(
                 text=json.dumps({"ok": False, "error": "Invalid CSRF token"}),
                 content_type="application/json",
@@ -92,7 +94,9 @@ def _resolve_redirect_uri(request: web.Request) -> str:
 
 async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
     """Queries Twitch Helix /streams in batches of 100 and maps lowercase login -> stream dict."""
-    unique = list(dict.fromkeys(u.strip().lower().lstrip("@") for u in logins if u.strip()))
+    unique = list(
+        dict.fromkeys(u.strip().lower().lstrip("@") for u in logins if u.strip())
+    )
     if not unique or not config.CLIENT_ID:
         return {}
 
@@ -109,7 +113,9 @@ async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
         for i in range(0, len(unique), 100):
             batch = unique[i : i + 100]
             params = [("user_login", login) for login in batch]
-            async with http.get("https://api.twitch.tv/helix/streams", headers=headers, params=params) as resp:
+            async with http.get(
+                "https://api.twitch.tv/helix/streams", headers=headers, params=params
+            ) as resp:
                 if resp.status != 200:
                     continue
                 for s in (await resp.json()).get("data", []):
@@ -120,7 +126,9 @@ async def _fetch_live_streams_map(logins: list[str]) -> dict[str, dict]:
 def _get_historical_raiders() -> dict[str, int]:
     """Reads all past raiders and their total raid counts from SQLite."""
     try:
-        db.cursor.execute("SELECT raider_name, COUNT(*) FROM raids GROUP BY LOWER(raider_name)")
+        db.cursor.execute(
+            "SELECT raider_name, COUNT(*) FROM raids GROUP BY LOWER(raider_name)"
+        )
         return {row[0].lower(): row[1] for row in db.cursor.fetchall() if row[0]}
     except Exception:
         return {}
@@ -129,6 +137,7 @@ def _get_historical_raiders() -> dict[str, int]:
 # ------------------------------------------------------------
 # Twitch OAuth Routes
 # ------------------------------------------------------------
+
 
 async def handle_index(request: web.Request) -> web.Response:
     session = _decode_session(request.cookies.get(COOKIE_NAME))
@@ -145,7 +154,9 @@ async def handle_index(request: web.Request) -> web.Response:
 
 async def handle_login(request: web.Request) -> web.Response:
     if not config.CLIENT_ID or not config.CLIENT_SECRET:
-        return web.Response(text="CLIENT_ID or CLIENT_SECRET missing in .env", status=500)
+        return web.Response(
+            text="CLIENT_ID or CLIENT_SECRET missing in .env", status=500
+        )
 
     now = time.time()
     for k, exp in list(OAUTH_STATES.items()):
@@ -155,12 +166,14 @@ async def handle_login(request: web.Request) -> web.Response:
     state = secrets.token_urlsafe(24)
     OAUTH_STATES[state] = now + 600
 
-    params = urlencode({
-        "client_id": config.CLIENT_ID,
-        "redirect_uri": _resolve_redirect_uri(request),
-        "response_type": "code",
-        "state": state,
-    })
+    params = urlencode(
+        {
+            "client_id": config.CLIENT_ID,
+            "redirect_uri": _resolve_redirect_uri(request),
+            "response_type": "code",
+            "state": state,
+        }
+    )
     raise web.HTTPFound(f"https://id.twitch.tv/oauth2/authorize?{params}")
 
 
@@ -173,7 +186,9 @@ async def handle_callback(request: web.Request) -> web.Response:
     state = request.query.get("state", "")
     exp = OAUTH_STATES.pop(state, None)
     if not code or not exp or exp < time.time():
-        return web.Response(text="Invalid or expired OAuth state. Try logging in again.", status=400)
+        return web.Response(
+            text="Invalid or expired OAuth state. Try logging in again.", status=400
+        )
 
     redirect_uri = _resolve_redirect_uri(request)
     async with aiohttp.ClientSession() as http:
@@ -189,7 +204,9 @@ async def handle_callback(request: web.Request) -> web.Response:
         ) as resp:
             if resp.status != 200:
                 body = await resp.text()
-                return web.Response(text=f"Token exchange failed ({resp.status}): {body}", status=400)
+                return web.Response(
+                    text=f"Token exchange failed ({resp.status}): {body}", status=400
+                )
             token_data = await resp.json()
 
         user_token = token_data["access_token"]
@@ -216,17 +233,18 @@ async def handle_callback(request: web.Request) -> web.Response:
             status=403,
         )
 
-    session_cookie = _encode_session({
-        "login": login,
-        "display_name": display_name,
-        "csrf": secrets.token_hex(16),
-        "exp": int(time.time()) + SESSION_TTL,
-    })
-
-    is_secure = (
-        request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
-        or redirect_uri.startswith("https://")
+    session_cookie = _encode_session(
+        {
+            "login": login,
+            "display_name": display_name,
+            "csrf": secrets.token_hex(16),
+            "exp": int(time.time()) + SESSION_TTL,
+        }
     )
+
+    is_secure = request.headers.get(
+        "X-Forwarded-Proto", request.scheme
+    ) == "https" or redirect_uri.startswith("https://")
     resp = web.HTTPFound("/")
     resp.set_cookie(
         COOKIE_NAME,
@@ -250,30 +268,36 @@ async def handle_logout(request: web.Request) -> web.Response:
 # JSON API Endpoints
 # ------------------------------------------------------------
 
+
 async def api_status(request: web.Request) -> web.Response:
     _require_auth(request)
     stream_id = db.get_current_stream_id()
     raids = db.get_stream_raids(stream_id) if stream_id else []
-    return web.json_response({
-        "ok": True,
-        "channel": config.TARGET_CHANNEL,
-        "bot": config.BOT_NICK,
-        "stream_id": stream_id,
-        "tonight_raids": [{"raider": r, "viewers": v} for r, v in raids],
-        "redeems_count": len(redeem_config.rewards),
-        "triggers_count": len(redeem_config.triggers),
-    })
+    return web.json_response(
+        {
+            "ok": True,
+            "channel": config.TARGET_CHANNEL,
+            "bot": config.BOT_NICK,
+            "stream_id": stream_id,
+            "tonight_raids": [{"raider": r, "viewers": v} for r, v in raids],
+            "redeems_count": len(redeem_config.rewards),
+            "triggers_count": len(redeem_config.triggers),
+        }
+    )
 
 
 # --- Custom Commands ---
 
+
 async def api_commands_list(request: web.Request) -> web.Response:
     _require_auth(request)
     rows = db.get_all_custom_commands()
-    return web.json_response({
-        "ok": True,
-        "commands": [{"name": n, "response": r} for n, r in rows],
-    })
+    return web.json_response(
+        {
+            "ok": True,
+            "commands": [{"name": n, "response": r} for n, r in rows],
+        }
+    )
 
 
 async def api_commands_save(request: web.Request) -> web.Response:
@@ -282,7 +306,9 @@ async def api_commands_save(request: web.Request) -> web.Response:
     name = (body.get("name") or "").strip().lower().lstrip("$!")
     response = (body.get("response") or "").strip()
     if not name or not response:
-        return web.json_response({"ok": False, "error": "Command name and response required."}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "Command name and response required."}, status=400
+        )
     db.upsert_custom_command(name, response)
     return web.json_response({"ok": True})
 
@@ -296,6 +322,7 @@ async def api_commands_delete(request: web.Request) -> web.Response:
 
 # --- Auto-SO Friends ---
 
+
 async def api_autoso_list(request: web.Request) -> web.Response:
     _require_auth(request)
     return web.json_response({"ok": True, "friends": db.get_auto_so_friends()})
@@ -306,7 +333,9 @@ async def api_autoso_add(request: web.Request) -> web.Response:
     body = await request.json()
     username = (body.get("username") or "").strip().lower().lstrip("@")
     if not username:
-        return web.json_response({"ok": False, "error": "Username required."}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "Username required."}, status=400
+        )
     db.add_auto_so_friend(username, session["login"])
     return web.json_response({"ok": True})
 
@@ -320,6 +349,7 @@ async def api_autoso_delete(request: web.Request) -> web.Response:
 
 # --- redeems.yaml Editor & Visual Rule Builder ---
 
+
 async def api_redeems_get(request: web.Request) -> web.Response:
     _require_auth(request)
     path = Path(config.REDEEMS_CONFIG_PATH)
@@ -330,13 +360,15 @@ async def api_redeems_get(request: web.Request) -> web.Response:
         parsed = {}
     if not isinstance(parsed, dict):
         parsed = {}
-    return web.json_response({
-        "ok": True,
-        "yaml": raw,
-        "data": parsed,
-        "rewards_count": len(redeem_config.rewards),
-        "triggers_count": len(redeem_config.triggers),
-    })
+    return web.json_response(
+        {
+            "ok": True,
+            "yaml": raw,
+            "data": parsed,
+            "rewards_count": len(redeem_config.rewards),
+            "triggers_count": len(redeem_config.triggers),
+        }
+    )
 
 
 async def api_redeems_save(request: web.Request) -> web.Response:
@@ -352,14 +384,20 @@ async def api_redeems_save(request: web.Request) -> web.Response:
             pat = (tr.get("pattern") or "").strip()
             if not pat:
                 return web.json_response(
-                    {"ok": False, "error": f"Trigger #{idx + 1} is missing a regex pattern."},
+                    {
+                        "ok": False,
+                        "error": f"Trigger #{idx + 1} is missing a regex pattern.",
+                    },
                     status=400,
                 )
             try:
                 re.compile(pat)
             except re.error as e:
                 return web.json_response(
-                    {"ok": False, "error": f"Invalid regex in Trigger #{idx + 1} ({tr.get('label', '')}): {e}"},
+                    {
+                        "ok": False,
+                        "error": f"Invalid regex in Trigger #{idx + 1} ({tr.get('label', '')}): {e}",
+                    },
                     status=400,
                 )
 
@@ -373,28 +411,39 @@ async def api_redeems_save(request: web.Request) -> web.Response:
         try:
             parsed = yaml.safe_load(raw_yaml)
             if parsed is not None and not isinstance(parsed, dict):
-                return web.json_response({"ok": False, "error": "Top-level YAML must be a mapping."}, status=400)
+                return web.json_response(
+                    {"ok": False, "error": "Top-level YAML must be a mapping."},
+                    status=400,
+                )
         except yaml.YAMLError as e:
-            return web.json_response({"ok": False, "error": f"YAML syntax error: {e}"}, status=400)
+            return web.json_response(
+                {"ok": False, "error": f"YAML syntax error: {e}"}, status=400
+            )
 
     path = Path(config.REDEEMS_CONFIG_PATH)
     path.write_text(raw_yaml, encoding="utf-8")
     r_count, t_count = redeem_config.reload()
-    return web.json_response({
-        "ok": True,
-        "yaml": raw_yaml,
-        "message": f"Saved and reloaded ({r_count} rewards, {t_count} triggers).",
-    })
+    return web.json_response(
+        {
+            "ok": True,
+            "yaml": raw_yaml,
+            "message": f"Saved and reloaded ({r_count} rewards, {t_count} triggers).",
+        }
+    )
 
 
 # --- Channel Point Rewards ---
+
 
 async def api_rewards_list(request: web.Request) -> web.Response:
     _require_auth(request)
     rewards = await list_manageable_rewards()
     if rewards is None:
         return web.json_response(
-            {"ok": False, "error": "Could not fetch rewards from Twitch (check BROADCASTER_TOKEN)."},
+            {
+                "ok": False,
+                "error": "Could not fetch rewards from Twitch (check BROADCASTER_TOKEN).",
+            },
             status=502,
         )
     return web.json_response({"ok": True, "rewards": rewards})
@@ -406,7 +455,9 @@ async def api_rewards_create(request: web.Request) -> web.Response:
     title = (body.get("title") or "").strip()[:45]
     cost = int(body.get("cost") or 0)
     if not title or cost < 1:
-        return web.json_response({"ok": False, "error": "Title and cost >= 1 required."}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "Title and cost >= 1 required."}, status=400
+        )
 
     payload: dict = {
         "title": title,
@@ -471,9 +522,14 @@ async def api_rewards_delete(request: web.Request) -> web.Response:
 
 # --- Raid Scouting ---
 
+
 async def api_raids_live(request: web.Request) -> web.Response:
     _require_auth(request)
-    extra = [u.strip().lower().lstrip("@") for u in (request.query.get("extra") or "").split() if u.strip()]
+    extra = [
+        u.strip().lower().lstrip("@")
+        for u in (request.query.get("extra") or "").split()
+        if u.strip()
+    ]
     raid_counts = _get_historical_raiders()
     candidates = list(dict.fromkeys([*raid_counts.keys(), *extra]))
 
@@ -486,16 +542,18 @@ async def api_raids_live(request: web.Request) -> web.Response:
         stream = live_map.get(login)
         if not stream:
             continue
-        items.append({
-            "user": stream.get("user_login", login),
-            "display_name": stream.get("user_name", login),
-            "status": "Live",
-            "game": stream.get("game_name") or "No Category",
-            "title": stream.get("title") or "",
-            "viewers": f"{stream.get('viewer_count', 0):,}",
-            "viewer_num": stream.get("viewer_count", 0),
-            "raids": str(raid_counts.get(login, 0)),
-        })
+        items.append(
+            {
+                "user": stream.get("user_login", login),
+                "display_name": stream.get("user_name", login),
+                "status": "Live",
+                "game": stream.get("game_name") or "No Category",
+                "title": stream.get("title") or "",
+                "viewers": f"{stream.get('viewer_count', 0):,}",
+                "viewer_num": stream.get("viewer_count", 0),
+                "raids": str(raid_counts.get(login, 0)),
+            }
+        )
 
     items.sort(key=lambda x: (-int(x["raids"]), -x["viewer_num"]))
     return web.json_response({"ok": True, "items": items})
@@ -505,7 +563,9 @@ async def api_raids_check(request: web.Request) -> web.Response:
     _require_auth(request)
     target = (request.query.get("user") or "").strip().lower().lstrip("@")
     if not target:
-        return web.json_response({"ok": False, "error": "Username required."}, status=400)
+        return web.json_response(
+            {"ok": False, "error": "Username required."}, status=400
+        )
 
     raid_counts = _get_historical_raiders()
     live_map = await _fetch_live_streams_map([target])
@@ -538,6 +598,7 @@ async def api_raids_check(request: web.Request) -> web.Response:
 # ------------------------------------------------------------
 # Server Lifecycle
 # ------------------------------------------------------------
+
 
 def create_web_app() -> web.Application:
     app = web.Application()
@@ -580,7 +641,9 @@ async def start_web_server() -> web.AppRunner | None:
     await runner.setup()
     site = web.TCPSite(runner, config.WEB_HOST, config.WEB_PORT)
     await site.start()
-    print(f"[WEB] Config dashboard listening on http://{config.WEB_HOST}:{config.WEB_PORT}")
+    print(
+        f"[WEB] Config dashboard listening on http://{config.WEB_HOST}:{config.WEB_PORT}"
+    )
     return runner
 
 

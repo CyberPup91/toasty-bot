@@ -1,26 +1,27 @@
 import asyncio
+
 import aiohttp
 
-from bot import config
-from bot import db
-from bot.auth import validate_or_refresh_token, validate_or_refresh_broadcaster_token
+from bot import config, db
+from bot.auth import validate_or_refresh_broadcaster_token, validate_or_refresh_token
+from bot.commands import handle_command_logic
+from bot.raids import (
+    check_raid_target_status,
+    get_live_raiders_summary,
+    log_outgoing_raid_to_google_sheet,
+    log_raid_to_google_sheet,
+)
 from bot.redeems import redeem_config
 from bot.rewards import pause_startup_reward
 from bot.twitch_api import (
     get_current_stream,
     get_stream_info,
+    is_channel_moderator_or_higher,
     send_announcement,
-    send_native_shoutout,
     send_chat_as_bot,
+    send_native_shoutout,
     send_whisper,
 )
-from bot.raids import (
-    log_raid_to_google_sheet,
-    log_outgoing_raid_to_google_sheet,
-    get_live_raiders_summary,
-    check_raid_target_status,
-)
-from bot.commands import handle_command_logic
 
 
 async def handle_raid_in(event: dict, stream_id: str):
@@ -66,7 +67,9 @@ async def handle_raid_out(writer, event: dict):
     )
     target_login = event.get("to_broadcaster_user_login", target_name)
     viewers = int(event.get("viewers", 0))
-    print(f"[RAID OUT] #{config.TARGET_CHANNEL} raided {target_name} with {viewers} viewers!")
+    print(
+        f"[RAID OUT] #{config.TARGET_CHANNEL} raided {target_name} with {viewers} viewers!"
+    )
     db.record_raid_out(db.get_current_stream_id(), target_login, viewers)
     await log_outgoing_raid_to_google_sheet(target_name, viewers)
 
@@ -101,6 +104,34 @@ async def handle_redemption_event(writer, event_topic: str, event: dict):
         print(f"[REDEEM TRIGGER] Executing chat command: {cmd}")
         await send_chat_as_bot(cmd, writer=writer)
 
+    # Track live queue state for rewards awaiting fulfillment
+    if event_topic == "add" and status == "unfulfilled":
+        if redeem_config.should_track_in_queue(reward_title):
+            preview = await redeem_config.resolve_timer_preview(
+                reward_title=reward_title,
+                user_id=user_id,
+                user_name=user_name,
+                user_input=user_input,
+                broadcaster_id=config.BROADCASTER_USER_ID,
+            )
+            if preview:
+                _, _, label, duration_seconds = preview
+            else:
+                label = reward_title
+                duration_seconds = 0
+
+            db.enqueue_redemption(
+                redemption_id=redemption_id,
+                reward_title=reward_title,
+                user_name=user_name,
+                user_input=user_input,
+                label=label,
+                duration_seconds=duration_seconds,
+            )
+
+    elif event_topic == "update" and status in ("fulfilled", "canceled"):
+        db.dequeue_redemption(redemption_id)
+
 
 async def stream_monitor_loop():
     print("[STREAM MONITOR] Started monitoring live status...")
@@ -131,7 +162,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
             broadcaster_token = await validate_or_refresh_broadcaster_token()
 
             if not bot_token:
-                print("[EVENTSUB ERROR] Unable to acquire valid BOT_TOKEN. Retrying in 10s...")
+                print(
+                    "[EVENTSUB ERROR] Unable to acquire valid BOT_TOKEN. Retrying in 10s..."
+                )
                 await asyncio.sleep(10)
                 continue
 
@@ -164,7 +197,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
                     print(f"[EVENTSUB] Connected. Session ID: {session_id}")
 
                     if reconnecting:
-                        print("[EVENTSUB] Reconnected; existing subscriptions transferred.")
+                        print(
+                            "[EVENTSUB] Reconnected; existing subscriptions transferred."
+                        )
                     else:
                         if clean_broadcaster_token:
                             eventsub_auth_token = clean_broadcaster_token
@@ -180,7 +215,9 @@ async def eventsub_listener(writer, broadcaster_id: str):
                                 {
                                     "type": "channel.raid",
                                     "version": "1",
-                                    "condition": {"to_broadcaster_user_id": broadcaster_id},
+                                    "condition": {
+                                        "to_broadcaster_user_id": broadcaster_id
+                                    },
                                 },
                             ),
                             (
@@ -189,32 +226,40 @@ async def eventsub_listener(writer, broadcaster_id: str):
                                 {
                                     "type": "channel.raid",
                                     "version": "1",
-                                    "condition": {"from_broadcaster_user_id": broadcaster_id},
+                                    "condition": {
+                                        "from_broadcaster_user_id": broadcaster_id
+                                    },
                                 },
                             ),
                         ]
 
                         if clean_broadcaster_token:
-                            subscriptions.extend([
-                                (
-                                    clean_broadcaster_token,
-                                    broadcaster_client_id,
-                                    {
-                                        "type": "channel.channel_points_custom_reward_redemption.add",
-                                        "version": "1",
-                                        "condition": {"broadcaster_user_id": broadcaster_id},
-                                    },
-                                ),
-                                (
-                                    clean_broadcaster_token,
-                                    broadcaster_client_id,
-                                    {
-                                        "type": "channel.channel_points_custom_reward_redemption.update",
-                                        "version": "1",
-                                        "condition": {"broadcaster_user_id": broadcaster_id},
-                                    },
-                                ),
-                            ])
+                            subscriptions.extend(
+                                [
+                                    (
+                                        clean_broadcaster_token,
+                                        broadcaster_client_id,
+                                        {
+                                            "type": "channel.channel_points_custom_reward_redemption.add",
+                                            "version": "1",
+                                            "condition": {
+                                                "broadcaster_user_id": broadcaster_id
+                                            },
+                                        },
+                                    ),
+                                    (
+                                        clean_broadcaster_token,
+                                        broadcaster_client_id,
+                                        {
+                                            "type": "channel.channel_points_custom_reward_redemption.update",
+                                            "version": "1",
+                                            "condition": {
+                                                "broadcaster_user_id": broadcaster_id
+                                            },
+                                        },
+                                    ),
+                                ]
+                            )
                         else:
                             print(
                                 "[EVENTSUB WARNING] No BROADCASTER_TOKEN available; "
@@ -290,24 +335,44 @@ async def eventsub_listener(writer, broadcaster_id: str):
                                 event_type = subscription.get("type")
 
                                 if event_type == "channel.raid":
-                                    if event.get("to_broadcaster_user_id") == broadcaster_id:
+                                    if (
+                                        event.get("to_broadcaster_user_id")
+                                        == broadcaster_id
+                                    ):
                                         current_stream_id = db.get_current_stream_id()
                                         if current_stream_id:
-                                            await handle_raid_in(event, current_stream_id)
+                                            await handle_raid_in(
+                                                event, current_stream_id
+                                            )
                                         else:
-                                            print("[RAID IN] Ignoring raid (channel offline).")
+                                            print(
+                                                "[RAID IN] Ignoring raid (channel offline)."
+                                            )
 
-                                    elif event.get("from_broadcaster_user_id") == broadcaster_id:
+                                    elif (
+                                        event.get("from_broadcaster_user_id")
+                                        == broadcaster_id
+                                    ):
                                         await handle_raid_out(writer, event)
 
-                                elif event_type == "channel.channel_points_custom_reward_redemption.add":
+                                elif (
+                                    event_type
+                                    == "channel.channel_points_custom_reward_redemption.add"
+                                ):
                                     await handle_redemption_event(writer, "add", event)
 
-                                elif event_type == "channel.channel_points_custom_reward_redemption.update":
-                                    await handle_redemption_event(writer, "update", event)
+                                elif (
+                                    event_type
+                                    == "channel.channel_points_custom_reward_redemption.update"
+                                ):
+                                    await handle_redemption_event(
+                                        writer, "update", event
+                                    )
 
                             elif message_type == "revocation":
-                                subscription = data.get("payload", {}).get("subscription", {})
+                                subscription = data.get("payload", {}).get(
+                                    "subscription", {}
+                                )
                                 print(
                                     f"[EVENTSUB WARNING] Subscription revoked: "
                                     f"{subscription.get('type')} status={subscription.get('status')}"
@@ -316,7 +381,10 @@ async def eventsub_listener(writer, broadcaster_id: str):
                                 reconnecting = False
                                 break
 
-                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                        elif msg.type in (
+                            aiohttp.WSMsgType.CLOSED,
+                            aiohttp.WSMsgType.ERROR,
+                        ):
                             print(
                                 f"[EVENTSUB] WebSocket closed. Code: {ws.close_code}, "
                                 f"Exception: {ws.exception()}"
@@ -348,7 +416,9 @@ async def bot_whisper_eventsub_listener():
         try:
             bot_token = await validate_or_refresh_token()
             if not bot_token or not config.BOT_USER_ID:
-                print("[WHISPER WS ERROR] Missing BOT_TOKEN or BOT_USER_ID. Retrying in 10s...")
+                print(
+                    "[WHISPER WS ERROR] Missing BOT_TOKEN or BOT_USER_ID. Retrying in 10s..."
+                )
                 await asyncio.sleep(10)
                 continue
 
@@ -375,7 +445,9 @@ async def bot_whisper_eventsub_listener():
                     print(f"[WHISPER WS] Connected. Session ID: {session_id}")
 
                     if reconnecting:
-                        print("[WHISPER WS] Reconnected; whisper subscription transferred.")
+                        print(
+                            "[WHISPER WS] Reconnected; whisper subscription transferred."
+                        )
                     else:
                         headers = {
                             "Client-ID": config.CLIENT_ID,
@@ -447,49 +519,95 @@ async def bot_whisper_eventsub_listener():
 
                                 if event_type == "user.whisper.message":
                                     from_id = str(event.get("from_user_id") or "")
-                                    from_login = (event.get("from_user_login") or "").lower()
-                                    text = ((event.get("whisper") or {}).get("text") or "").strip()
+                                    from_login = (
+                                        event.get("from_user_login") or ""
+                                    ).lower()
+                                    text = (
+                                        (event.get("whisper") or {}).get("text") or ""
+                                    ).strip()
 
-                                    if from_id != str(config.BOT_USER_ID) and config.is_allowed_to_manage_redeems(from_login):
+                                    if from_id != str(
+                                        config.BOT_USER_ID
+                                    ) and await is_channel_moderator_or_higher(
+                                        from_id, from_login
+                                    ):
                                         parts = text.split()
                                         cmd = parts[0].lower() if parts else ""
 
-                                        if cmd in ("$raiders", "$raidtargets", "raiders", "raidtargets"):
-                                            replies = await get_live_raiders_summary(parts[1:])
+                                        if cmd in (
+                                            "$raiders",
+                                            "$raidtargets",
+                                            "raiders",
+                                            "raidtargets",
+                                        ):
+                                            replies = await get_live_raiders_summary(
+                                                parts[1:]
+                                            )
                                             for idx, msg_chunk in enumerate(replies):
                                                 if idx > 0:
                                                     await asyncio.sleep(0.4)
                                                 await send_whisper(from_id, msg_chunk)
 
-                                        elif cmd in ("$check", "check", "$raidcheck", "raidcheck"):
+                                        elif cmd in (
+                                            "$check",
+                                            "check",
+                                            "$raidcheck",
+                                            "raidcheck",
+                                        ):
                                             target = parts[1] if len(parts) > 1 else ""
-                                            reply = await check_raid_target_status(target)
+                                            reply = await check_raid_target_status(
+                                                target
+                                            )
                                             await send_whisper(from_id, reply)
 
-                                        elif cmd in ("$help", "help", "$commands", "commands"):
+                                        elif cmd in (
+                                            "$help",
+                                            "help",
+                                            "$commands",
+                                            "commands",
+                                        ):
+                                            redeem_help = (
+                                                " | $reward / $redeem <list|info|create|clone|edit|reset|delete|confirm|cancel> | $reloadredeems"
+                                                if config.is_allowed_to_manage_redeems(
+                                                    from_login
+                                                )
+                                                else ""
+                                            )
                                             help_msg = (
                                                 "Whisper commands: "
                                                 "raidtargets [extra_users] | "
                                                 "check <user> | "
-                                                "$reward / $redeem <list|info|create|clone|edit|reset|delete|confirm|cancel> | "
                                                 "$cmd <add|edit|delete|list> | "
-                                                "$autoso <add|del|list> | "
-                                                "$reloadredeems"
+                                                "$autoso <add|del|list>"
+                                                f"{redeem_help}"
                                             )
                                             await send_whisper(from_id, help_msg)
 
                                         elif text.startswith("$"):
                                             allowed_whisper_cmds = {
-                                                "reward",
-                                                "redeem",
                                                 "cmd",
-                                                "reloadredeems",
                                                 "autoso",
                                                 "raiders",
                                                 "raids",
+                                                "check",
+                                                "raidcheck",
+                                                "queue",
+                                                "q",
                                             }
+                                            if config.is_allowed_to_manage_redeems(
+                                                from_login
+                                            ):
+                                                allowed_whisper_cmds.update(
+                                                    {
+                                                        "reward",
+                                                        "redeem",
+                                                        "reloadredeems",
+                                                    }
+                                                )
+
                                             bare = cmd.lstrip("$")
                                             if bare in allowed_whisper_cmds:
+
                                                 async def _whisper_reply(msg: str):
                                                     await send_whisper(from_id, msg)
 
@@ -511,7 +629,10 @@ async def bot_whisper_eventsub_listener():
                                 reconnecting = False
                                 break
 
-                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                        elif msg.type in (
+                            aiohttp.WSMsgType.CLOSED,
+                            aiohttp.WSMsgType.ERROR,
+                        ):
                             print(
                                 f"[WHISPER WS] WebSocket closed. Code: {ws.close_code}, "
                                 f"Exception: {ws.exception()}"

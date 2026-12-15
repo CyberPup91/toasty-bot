@@ -1,10 +1,14 @@
+import time
+
 import aiohttp
+
 from bot import config
 from bot.auth import (
-    get_valid_token,
-    refresh_oauth_token,
     get_app_access_token,
     get_valid_broadcaster_token,
+    get_valid_token,
+    refresh_oauth_token,
+    validate_or_refresh_broadcaster_token,
 )
 
 
@@ -54,31 +58,33 @@ async def get_current_stream(username: str) -> dict | None:
         "Authorization": f"Bearer {clean_token}",
     }
 
-    async with aiohttp.ClientSession() as session:
-        async with session.get(
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(
             "https://api.twitch.tv/helix/streams",
             params={"user_login": username},
             headers=headers,
-        ) as resp:
-            if resp.status == 401:
-                new_token = await refresh_oauth_token()
-                if new_token:
-                    headers["Authorization"] = f"Bearer {new_token.replace('oauth:', '')}"
-                    async with session.get(
-                        "https://api.twitch.tv/helix/streams",
-                        params={"user_login": username},
-                        headers=headers,
-                    ) as retry_resp:
-                        if retry_resp.status == 200:
-                            data = await retry_resp.json()
-                            return data["data"][0] if data.get("data") else None
-                return None
+        ) as resp,
+    ):
+        if resp.status == 401:
+            new_token = await refresh_oauth_token()
+            if new_token:
+                headers["Authorization"] = f"Bearer {new_token.replace('oauth:', '')}"
+                async with session.get(
+                    "https://api.twitch.tv/helix/streams",
+                    params={"user_login": username},
+                    headers=headers,
+                ) as retry_resp:
+                    if retry_resp.status == 200:
+                        data = await retry_resp.json()
+                        return data["data"][0] if data.get("data") else None
+            return None
 
-            if resp.status != 200:
-                return None
+        if resp.status != 200:
+            return None
 
-            data = await resp.json()
-            return data["data"][0] if data.get("data") else None
+        data = await resp.json()
+        return data["data"][0] if data.get("data") else None
 
 
 async def get_channel_chat_modes(
@@ -138,7 +144,9 @@ async def get_subscriber_status(
 
     token = await get_valid_broadcaster_token()
     if not token:
-        print("[SUB CHECK] No valid broadcaster token available; defaulting to non-sub.")
+        print(
+            "[SUB CHECK] No valid broadcaster token available; defaulting to non-sub."
+        )
         return False, None
 
     req_client_id = config.get_broadcaster_client_id() or client_id or config.CLIENT_ID
@@ -185,9 +193,10 @@ async def send_announcement(
     }
     payload = {"message": message_text, "color": color}
 
-    async with aiohttp.ClientSession() as session, session.post(
-        url, headers=headers, json=payload
-    ) as resp:
+    async with (
+        aiohttp.ClientSession() as session,
+        session.post(url, headers=headers, json=payload) as resp,
+    ):
         if resp.status == 204:
             print("[API SUCCESS] Announcement banner sent!")
             return True
@@ -198,7 +207,11 @@ async def send_announcement(
 
 
 async def send_native_shoutout(to_broadcaster_id: str) -> bool:
-    if not config.BROADCASTER_USER_ID or not config.BOT_USER_ID or not to_broadcaster_id:
+    if (
+        not config.BROADCASTER_USER_ID
+        or not config.BOT_USER_ID
+        or not to_broadcaster_id
+    ):
         return False
 
     token = await get_valid_token()
@@ -217,14 +230,20 @@ async def send_native_shoutout(to_broadcaster_id: str) -> bool:
     async with aiohttp.ClientSession() as session:
         async with session.post(url, params=params, headers=headers) as resp:
             if resp.status == 204:
-                print(f"[SHOUTOUT SUCCESS] Native Twitch shoutout sent for user ID {to_broadcaster_id}!")
+                print(
+                    f"[SHOUTOUT SUCCESS] Native Twitch shoutout sent for user ID {to_broadcaster_id}!"
+                )
                 return True
             if resp.status == 400:
                 body = await resp.text()
-                print(f"[SHOUTOUT SKIPPED] Channel offline or invalid target (400): {body}")
+                print(
+                    f"[SHOUTOUT SKIPPED] Channel offline or invalid target (400): {body}"
+                )
                 return False
             if resp.status == 429:
-                print("[SHOUTOUT COOLDOWN] Twitch shoutout rate limit / cooldown active (429).")
+                print(
+                    "[SHOUTOUT COOLDOWN] Twitch shoutout rate limit / cooldown active (429)."
+                )
                 return False
 
             body = await resp.text()
@@ -234,7 +253,11 @@ async def send_native_shoutout(to_broadcaster_id: str) -> bool:
 
 async def send_whisper(to_user_id: str, message_text: str) -> bool:
     """Sends a Twitch whisper from BOT_USER_ID via Helix API."""
-    if not config.BOT_USER_ID or not to_user_id or str(to_user_id) == str(config.BOT_USER_ID):
+    if (
+        not config.BOT_USER_ID
+        or not to_user_id
+        or str(to_user_id) == str(config.BOT_USER_ID)
+    ):
         return False
 
     token = await get_valid_token()
@@ -251,14 +274,15 @@ async def send_whisper(to_user_id: str, message_text: str) -> bool:
     }
     payload = {"message": message_text[:500]}
 
-    async with aiohttp.ClientSession() as session:
-        async with session.post(url, params=params, headers=headers, json=payload) as resp:
-            if resp.status == 204:
-                print(f"[WHISPER SUCCESS] Sent reply to user ID {to_user_id}")
-                return True
-            body = await resp.text()
-            print(f"[WHISPER ERROR] ({resp.status}): {body}")
-            return False
+    async with aiohttp.ClientSession() as session, session.post(
+        url, params=params, headers=headers, json=payload
+    ) as resp:
+        if resp.status == 204:
+            print(f"[WHISPER SUCCESS] Sent reply to user ID {to_user_id}")
+            return True
+        body = await resp.text()
+        print(f"[WHISPER ERROR] ({resp.status}): {body}")
+        return False
 
 
 async def send_chat(writer, message: str):
@@ -311,3 +335,78 @@ async def send_chat_as_bot(message_text: str, writer=None, reply_fn=None) -> boo
                 print("[CHAT FALLBACK] Sending via IRC...")
                 await send_chat(writer, message_text)
             return False
+
+
+_cached_mod_ids: set[str] = set()
+_cached_mods_expires_at: float = 0.0
+
+
+async def is_channel_moderator_or_higher(user_id: str, user_login: str = "") -> bool:
+    """
+    Returns True if user_id is the broadcaster, the bot, in REDEEMS_ALLOWED_USERS,
+    or a current channel moderator (cached for 5 minutes via GET /helix/moderation/moderators).
+    """
+    global _cached_mod_ids, _cached_mods_expires_at
+
+    uid = str(user_id or "").strip()
+    login = (user_login or "").strip().lower().lstrip("@")
+
+    if not uid and not login:
+        return False
+
+    if uid and uid in {
+        str(config.BROADCASTER_USER_ID or ""),
+        str(config.BOT_USER_ID or ""),
+    }:
+        return True
+    if login and (
+        login in {config.TARGET_CHANNEL, config.BOT_NICK}
+        or config.is_allowed_to_manage_redeems(login)
+    ):
+        return True
+
+    now = time.time()
+    if now >= _cached_mods_expires_at:
+        token = await validate_or_refresh_broadcaster_token()
+        if token and config.BROADCASTER_USER_ID:
+            clean_token = token.replace("oauth:", "").strip()
+            headers = {
+                "Client-ID": config.get_broadcaster_client_id(),
+                "Authorization": f"Bearer {clean_token}",
+            }
+            fetched_ids: set[str] = set()
+            cursor = None
+            try:
+                async with aiohttp.ClientSession() as session:
+                    while True:
+                        params = {
+                            "broadcaster_id": str(config.BROADCASTER_USER_ID),
+                            "first": "100",
+                        }
+                        if cursor:
+                            params["after"] = cursor
+                        async with session.get(
+                            "https://api.twitch.tv/helix/moderation/moderators",
+                            headers=headers,
+                            params=params,
+                        ) as resp:
+                            if resp.status != 200:
+                                body = await resp.text()
+                                print(
+                                    f"[MODS CACHE WARNING] Failed to fetch moderators ({resp.status}): {body}"
+                                )
+                                break
+                            payload = await resp.json()
+                            for entry in payload.get("data", []):
+                                if entry.get("user_id"):
+                                    fetched_ids.add(str(entry["user_id"]))
+                            cursor = (payload.get("pagination") or {}).get("cursor")
+                            if not cursor:
+                                break
+                if fetched_ids or not _cached_mod_ids:
+                    _cached_mod_ids = fetched_ids
+                _cached_mods_expires_at = now + 300
+            except Exception as e:
+                print(f"[MODS CACHE ERROR] {type(e).__name__}: {e}")
+
+    return uid in _cached_mod_ids

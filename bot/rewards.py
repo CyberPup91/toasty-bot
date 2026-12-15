@@ -1,6 +1,8 @@
-import re
 import json
+import re
+
 import aiohttp
+
 from bot import config
 from bot.auth import get_valid_broadcaster_token
 
@@ -26,16 +28,21 @@ async def find_custom_reward(title: str) -> dict | None:
     headers = {**base_headers, "Authorization": f"Bearer {token}"}
     url = "https://api.twitch.tv/helix/channel_points/custom_rewards"
 
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url, headers=headers, params={"broadcaster_id": target_id}) as resp:
-            if resp.status != 200:
-                body = await resp.text()
-                print(f"[REWARD LOOKUP ERROR] ({resp.status}): {body}")
-                return None
-            rewards = (await resp.json()).get("data", [])
+    async with aiohttp.ClientSession() as session, session.get(
+        url, headers=headers, params={"broadcaster_id": target_id}
+    ) as resp:
+        if resp.status != 200:
+            body = await resp.text()
+            print(f"[REWARD LOOKUP ERROR] ({resp.status}): {body}")
+            return None
+        rewards = (await resp.json()).get("data", [])
 
     return next(
-        (r for r in rewards if (r.get("title") or "").strip().lower() == title.strip().lower()),
+        (
+            r
+            for r in rewards
+            if (r.get("title") or "").strip().lower() == title.strip().lower()
+        ),
         None,
     )
 
@@ -53,17 +60,21 @@ async def create_custom_reward(payload: dict) -> tuple[bool, str]:
     headers = {**base_headers, "Authorization": f"Bearer {token}"}
     url = "https://api.twitch.tv/helix/channel_points/custom_rewards"
 
-    async with aiohttp.ClientSession() as session:
-        async with session.post(
+    async with (
+        aiohttp.ClientSession() as session,
+        session.post(
             url, headers=headers, params={"broadcaster_id": target_id}, json=create_body
-        ) as resp:
-            body = await resp.text()
-            if resp.status != 200:
-                return False, f"Twitch rejected create ({resp.status}): {body}"
-            created = json.loads(body).get("data", [{}])[0]
+        ) as resp,
+    ):
+        body = await resp.text()
+        if resp.status != 200:
+            return False, f"Twitch rejected create ({resp.status}): {body}"
+        created = json.loads(body).get("data", [{}])[0]
 
     if initial_paused is True and created.get("id"):
-        await update_custom_reward(created["id"], created.get("title", ""), {"is_paused": True})
+        await update_custom_reward(
+            created["id"], created.get("title", ""), {"is_paused": True}
+        )
 
     return True, f"Created '{created.get('title')}' (cost: {created.get('cost')})."
 
@@ -105,7 +116,9 @@ async def clone_custom_reward(title: str, suffix: str = " (Bot)") -> tuple[bool,
     return await create_custom_reward(payload)
 
 
-async def update_custom_reward(reward_id: str, reward_title: str, updates: dict) -> tuple[bool, str]:
+async def update_custom_reward(
+    reward_id: str, reward_title: str, updates: dict
+) -> tuple[bool, str]:
     """Updates an existing bot-owned custom reward via PATCH."""
     target_id, base_headers = _reward_headers()
     token = await get_valid_broadcaster_token()
@@ -117,13 +130,18 @@ async def update_custom_reward(reward_id: str, reward_title: str, updates: dict)
     params = {"broadcaster_id": target_id, "id": reward_id}
 
     async with aiohttp.ClientSession() as session:
-        async with session.patch(url, headers=headers, params=params, json=updates) as resp:
+        async with session.patch(
+            url, headers=headers, params=params, json=updates
+        ) as resp:
             body = await resp.text()
             if resp.status == 200:
                 updated = json.loads(body).get("data", [{}])[0]
                 return True, f"Updated '{updated.get('title', reward_title)}'."
             if resp.status == 403:
-                return False, f"Cannot edit '{reward_title}'—it wasn't created by this bot's Client ID (clone it first)."
+                return (
+                    False,
+                    f"Cannot edit '{reward_title}'—it wasn't created by this bot's Client ID (clone it first).",
+                )
             return False, f"Twitch rejected edit ({resp.status}): {body}"
 
 
@@ -144,7 +162,10 @@ async def delete_custom_reward(reward_id: str, reward_title: str) -> tuple[bool,
                 return True, f"Deleted reward '{reward_title}'."
             body = await resp.text()
             if resp.status == 403:
-                return False, f"Cannot delete '{reward_title}'—it wasn't created by this bot's Client ID."
+                return (
+                    False,
+                    f"Cannot delete '{reward_title}'—it wasn't created by this bot's Client ID.",
+                )
             return False, f"Twitch rejected delete ({resp.status}): {body}"
 
 
@@ -155,10 +176,14 @@ async def pause_startup_reward():
 
     reward = await find_custom_reward(config.STARTUP_PAUSE_REWARD)
     if not reward:
-        print(f"[REWARDS WARNING] Startup reward '{config.STARTUP_PAUSE_REWARD}' not found.")
+        print(
+            f"[REWARDS WARNING] Startup reward '{config.STARTUP_PAUSE_REWARD}' not found."
+        )
         return
 
-    ok, msg = await update_custom_reward(reward["id"], reward["title"], {"is_paused": True})
+    ok, msg = await update_custom_reward(
+        reward["id"], reward["title"], {"is_paused": True}
+    )
     prefix = "[REWARDS SUCCESS]" if ok else "[REWARDS ERROR]"
     print(f"{prefix} {msg}")
 
@@ -202,9 +227,15 @@ async def reset_reward_stream_limit(
         },
     )
     if not ok:
-        return False, f"Disabled stream limit on '{reward_title}', but failed to re-enable: {msg}"
+        return (
+            False,
+            f"Disabled stream limit on '{reward_title}', but failed to re-enable: {msg}",
+        )
 
-    return True, f"Reset per-stream redemption count for '{reward_title}' (limit: {max_per_stream})."
+    return (
+        True,
+        f"Reset per-stream redemption count for '{reward_title}' (limit: {max_per_stream}).",
+    )
 
 
 def parse_reward_kv_args(tokens: list[str]) -> dict:
