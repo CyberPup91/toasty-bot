@@ -1,6 +1,8 @@
 import time
 import sqlite3
 
+from bot import config
+
 conn = sqlite3.connect("bot_data.db", check_same_thread=False)
 cursor = conn.cursor()
 
@@ -37,9 +39,21 @@ def init_db():
         CREATE TABLE IF NOT EXISTS stream_state (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             stream_id TEXT,
-            started_at INTEGER
+            twitch_stream_id TEXT,
+            started_at INTEGER,
+            last_seen_live_at INTEGER
         )
     """)
+
+    # Safe migration for existing stream_state tables missing the new columns
+    cursor.execute("PRAGMA table_info(stream_state)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    if "twitch_stream_id" not in existing_cols:
+        cursor.execute("ALTER TABLE stream_state ADD COLUMN twitch_stream_id TEXT")
+        cursor.execute("UPDATE stream_state SET twitch_stream_id = stream_id WHERE id = 1")
+    if "last_seen_live_at" not in existing_cols:
+        cursor.execute("ALTER TABLE stream_state ADD COLUMN last_seen_live_at INTEGER")
+        cursor.execute("UPDATE stream_state SET last_seen_live_at = started_at WHERE id = 1")
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS auto_shoutout_friends (
@@ -65,43 +79,121 @@ init_db()
 
 
 # ------------------------------------------------------------
-# Stream State Helpers
+# Stream State Helpers (Grace-Period Aware)
 # ------------------------------------------------------------
 
-def get_current_stream_id() -> str | None:
-    cursor.execute("SELECT stream_id FROM stream_state WHERE id = 1")
-    row = cursor.fetchone()
-    return row[0] if row else None
-
-
-def set_current_stream(stream_id: str):
+def _get_stream_state_row() -> tuple[str | None, str | None, int | None] | None:
     cursor.execute("""
-        INSERT INTO stream_state (id, stream_id, started_at)
-        VALUES (1, ?, ?)
-        ON CONFLICT(id)
-        DO UPDATE SET
-            stream_id = excluded.stream_id,
-            started_at = excluded.started_at
-    """, (stream_id, int(time.time())))
+        SELECT stream_id, twitch_stream_id, last_seen_live_at
+        FROM stream_state
+        WHERE id = 1
+    """)
+    return cursor.fetchone()
+
+
+def get_current_stream_id() -> str | None:
+    """
+    Returns the active logical stream session ID if live or within the
+    STREAM_SESSION_GRACE_SECONDS disconnect window; otherwise None.
+    """
+    row = _get_stream_state_row()
+    if not row or not row[0]:
+        return None
+
+    session_id, _, last_seen_live_at = row
+    if last_seen_live_at is None:
+        return session_id
+
+    if (int(time.time()) - int(last_seen_live_at)) <= config.STREAM_SESSION_GRACE_SECONDS:
+        return session_id
+
+    return None
+
+
+def touch_stream_live(twitch_stream_id: str):
+    """Updates the last-seen-live timestamp and current Twitch stream ID."""
+    cursor.execute("""
+        UPDATE stream_state
+        SET twitch_stream_id = ?, last_seen_live_at = ?
+        WHERE id = 1
+    """, (twitch_stream_id, int(time.time())))
     conn.commit()
 
 
-def is_stream_currently_tracked(stream_id: str) -> bool:
-    return get_current_stream_id() == stream_id
+def set_current_stream(twitch_stream_id: str, session_id: str | None = None):
+    now = int(time.time())
+    logical_id = session_id or twitch_stream_id
+    cursor.execute("""
+        INSERT INTO stream_state (id, stream_id, twitch_stream_id, started_at, last_seen_live_at)
+        VALUES (1, ?, ?, ?, ?)
+        ON CONFLICT(id)
+        DO UPDATE SET
+            stream_id = excluded.stream_id,
+            twitch_stream_id = excluded.twitch_stream_id,
+            started_at = excluded.started_at,
+            last_seen_live_at = excluded.last_seen_live_at
+    """, (logical_id, twitch_stream_id, now, now))
+    conn.commit()
 
 
-def start_new_stream(stream_id: str) -> bool:
-    old_stream_id = get_current_stream_id()
-    if old_stream_id == stream_id:
+def is_stream_currently_tracked(twitch_stream_id: str) -> bool:
+    row = _get_stream_state_row()
+    if not row:
         return False
+    session_id, tracked_twitch_id, last_seen_live_at = row
+    if not session_id or tracked_twitch_id != twitch_stream_id:
+        return False
+    if last_seen_live_at is None:
+        return True
+    return (int(time.time()) - int(last_seen_live_at)) <= config.STREAM_SESSION_GRACE_SECONDS
 
-    if old_stream_id is not None:
-        print(f"[STREAM] New stream detected: {old_stream_id} -> {stream_id}")
+
+def start_new_stream(twitch_stream_id: str, force_new: bool = False) -> bool:
+    """
+    Called when Twitch reports the channel is live with `twitch_stream_id`.
+    - Returns True ONLY when a genuinely new logical stream session begins
+      (so startup tasks like pause_startup_reward() run once per real stream).
+    - If Twitch minted a new stream ID within STREAM_SESSION_GRACE_SECONDS of the
+      last live heartbeat (internet drop / OBS crash), seamlessly resumes the
+      existing logical session_id and returns False.
+    """
+    now = int(time.time())
+    row = _get_stream_state_row()
+
+    if row and row[0] and not force_new:
+        session_id, tracked_twitch_id, last_seen_live_at = row
+        within_grace = (
+            last_seen_live_at is None
+            or (now - int(last_seen_live_at)) <= config.STREAM_SESSION_GRACE_SECONDS
+        )
+
+        if within_grace:
+            if tracked_twitch_id != twitch_stream_id:
+                print(
+                    f"[STREAM] Reconnected within grace window ({config.STREAM_SESSION_GRACE_SECONDS}s): "
+                    f"keeping session {session_id} (Twitch ID {tracked_twitch_id} -> {twitch_stream_id})"
+                )
+            touch_stream_live(twitch_stream_id)
+            return False
+
+        print(f"[STREAM] New stream session detected (previous session {session_id} expired) -> {twitch_stream_id}")
     else:
-        print(f"[STREAM] Starting raid tracking for stream {stream_id}")
+        print(f"[STREAM] Starting tracking for new stream session {twitch_stream_id}")
 
-    set_current_stream(stream_id)
+    set_current_stream(twitch_stream_id, session_id=twitch_stream_id)
     return True
+
+
+def force_reset_stream_session() -> str | None:
+    """Manually starts a fresh logical stream session on the current Twitch stream ID."""
+    row = _get_stream_state_row()
+    if not row or not row[1]:
+        return None
+    twitch_stream_id = row[1]
+    new_session_id = f"{twitch_stream_id}_{int(time.time())}"
+    set_current_stream(twitch_stream_id, session_id=new_session_id)
+    print(f"[STREAM] Manually started fresh logical stream session: {new_session_id}")
+    return new_session_id
 
 
 # ------------------------------------------------------------
@@ -208,21 +300,32 @@ def delete_custom_command(name: str):
     conn.commit()
 
 
+def get_all_custom_commands() -> list[tuple[str, str]]:
+    cursor.execute("SELECT name, response FROM custom_commands ORDER BY name ASC")
+    return cursor.fetchall()
+
+
 # ------------------------------------------------------------
 # Auto-Shoutout Friends Helpers
 # ------------------------------------------------------------
 
 def add_auto_so_friend(username: str, added_by: str):
+    clean_user = username.strip().lstrip("@").lower()
     cursor.execute("""
         INSERT INTO auto_shoutout_friends (username, added_by, added_at)
         VALUES (?, ?, ?)
         ON CONFLICT(username) DO NOTHING
-    """, (username.lower(), added_by.lower(), int(time.time())))
+    """, (clean_user, added_by.lower(), int(time.time())))
     conn.commit()
+
+    # Pre-mark as already shouted out for the active stream session (if live / in grace window)
+    active_session_id = get_current_stream_id()
+    if active_session_id:
+        record_auto_shoutout(active_session_id, clean_user)
 
 
 def remove_auto_so_friend(username: str):
-    cursor.execute("DELETE FROM auto_shoutout_friends WHERE username = ?", (username.lower(),))
+    cursor.execute("DELETE FROM auto_shoutout_friends WHERE username = ?", (username.strip().lstrip("@").lower(),))
     conn.commit()
 
 
@@ -232,7 +335,7 @@ def get_auto_so_friends() -> list[str]:
 
 
 def is_auto_so_friend(username: str) -> bool:
-    cursor.execute("SELECT 1 FROM auto_shoutout_friends WHERE username = ?", (username.lower(),))
+    cursor.execute("SELECT 1 FROM auto_shoutout_friends WHERE username = ?", (username.strip().lstrip("@").lower(),))
     return cursor.fetchone() is not None
 
 
@@ -240,7 +343,7 @@ def has_been_auto_shouted_out(stream_id: str, username: str) -> bool:
     cursor.execute("""
         SELECT 1 FROM auto_shoutout_history
         WHERE stream_id = ? AND username = ?
-    """, (stream_id, username.lower()))
+    """, (stream_id, username.strip().lstrip("@").lower()))
     return cursor.fetchone() is not None
 
 
@@ -249,9 +352,5 @@ def record_auto_shoutout(stream_id: str, username: str):
         INSERT INTO auto_shoutout_history (stream_id, username, triggered_at)
         VALUES (?, ?, ?)
         ON CONFLICT(stream_id, username) DO NOTHING
-    """, (stream_id, username.lower(), int(time.time())))
+    """, (stream_id, username.strip().lstrip("@").lower(), int(time.time())))
     conn.commit()
-
-def get_all_custom_commands() -> list[tuple[str, str]]:
-    cursor.execute("SELECT name, response FROM custom_commands ORDER BY name ASC")
-    return cursor.fetchall()

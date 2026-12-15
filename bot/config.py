@@ -22,6 +22,7 @@ BOT_NICK = (os.getenv("BOT_USERNAME") or "CyberThePup").lower().strip("# ")
 
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
 STARTUP_PAUSE_REWARD = (os.getenv("STARTUP_PAUSE_REWARD") or "").strip()
+STREAM_SESSION_GRACE_SECONDS = int(os.getenv("STREAM_SESSION_GRACE_SECONDS") or 1800)
 
 # Google Form / Sheet Logging Config
 GOOGLE_FORM_ID = (os.getenv("GOOGLE_FORM_ID") or "").strip()

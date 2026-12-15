@@ -109,9 +109,10 @@ async def stream_monitor_loop():
             current_stream = await get_current_stream(config.TARGET_CHANNEL)
             if current_stream:
                 live_stream_id = current_stream["id"]
-                if not db.is_stream_currently_tracked(live_stream_id):
-                    if db.start_new_stream(live_stream_id):
-                        await pause_startup_reward()
+                if db.is_stream_currently_tracked(live_stream_id):
+                    db.touch_stream_live(live_stream_id)
+                elif db.start_new_stream(live_stream_id):
+                    await pause_startup_reward()
         except Exception as e:
             print(f"[STREAM MONITOR ERROR] {type(e).__name__}: {e}")
 

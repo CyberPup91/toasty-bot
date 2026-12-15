@@ -443,6 +443,10 @@ async def handle_command_logic(writer, sender: str, message_text: str, tags: dic
             return
 
         target_user = args[0].lower().lstrip("@")
+        active_stream_id = db.get_current_stream_id()
+        if active_stream_id:
+            db.record_auto_shoutout(active_stream_id, target_user)
+
         target_id, game_name, bio = await get_stream_info(target_user)
         clean_bio = f" Bio: {bio[:135]}..." if bio else ""
 

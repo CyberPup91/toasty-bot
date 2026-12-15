@@ -79,27 +79,34 @@ async def run():
                 parts = line.split(" ", 4)
                 tags = parse_tags(parts[0]) if line.startswith("@") else {}
 
-                sender = "Unknown"
-                if tags.get("display-name"):
-                    sender = tags["display-name"]
-                elif "!" in line:
-                    sender = line.split("!")[0].lstrip("@").split(":")[-1]
+                sender_login = ""
+                if "!" in line:
+                    sender_login = line.split("!", 1)[0].lstrip("@").split(":")[-1].lower()
+
+                sender = tags.get("display-name") or sender_login or "Unknown"
+                if not sender_login:
+                    sender_login = sender.lower()
 
                 message_text = line.split(f"PRIVMSG #{config.TARGET_CHANNEL} :", 1)[-1]
 
-                # Auto-Shoutout Friends Check
-                active_stream_id = db.get_current_stream_id()
-                if active_stream_id and db.is_auto_so_friend(sender):
-                    if not db.has_been_auto_shouted_out(active_stream_id, sender):
-                        db.record_auto_shoutout(active_stream_id, sender)
-                        print(f"[AUTO-SO] Triggered automatic shoutout for friend: {sender}")
+                # Shared Chat detection: ignore mirrored messages from other streamers' chats
+                room_id = tags.get("room-id") or str(config.BROADCASTER_USER_ID or "")
+                source_room_id = tags.get("source-room-id")
+                is_local_chat = not source_room_id or source_room_id == room_id
 
-                        _, game_name, bio = await get_stream_info(sender)
+                # Auto-Shoutout Friends Check (local chat only)
+                active_stream_id = db.get_current_stream_id()
+                if is_local_chat and active_stream_id and db.is_auto_so_friend(sender_login):
+                    if not db.has_been_auto_shouted_out(active_stream_id, sender_login):
+                        db.record_auto_shoutout(active_stream_id, sender_login)
+                        print(f"[AUTO-SO] Triggered automatic shoutout for friend: {sender} ({sender_login})")
+
+                        _, game_name, bio = await get_stream_info(sender_login)
                         clean_bio = f" Bio: {bio[:160]}..." if bio else ""
 
                         so_msg = (
                             f"Check out {sender}, last seen playing {game_name} 🍞 "
-                            f"Go follow: https://twitch.tv/{sender} 🍞 {clean_bio}"
+                            f"Go follow: https://twitch.tv/{sender_login} 🍞 {clean_bio}"
                         )
 
                         success = False
@@ -114,7 +121,7 @@ async def run():
                         if not success:
                             await send_chat_as_bot(f"/me ⭐ {so_msg}", writer=writer)
 
-                await handle_command_logic(writer, sender, message_text, tags)
+                await handle_command_logic(writer, sender_login, message_text, tags)
 
     finally:
         print("[BOT] Shutting down...")
