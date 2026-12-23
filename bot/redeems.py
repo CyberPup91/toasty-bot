@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+import json
 import re
 import time
 from collections import deque
@@ -11,6 +13,43 @@ from bot.twitch_api import get_subscriber_status
 
 _sub_status_cache: dict[str, tuple[bool, str | None, float]] = {}
 
+def log_redeem(
+    event_topic: str,
+    event: dict,
+    *,
+    matched_rule: str | None = None,
+    matched_pattern: str | None = None,
+    label: str | None = None,
+    duration_seconds: int | None = None,
+    executed_cmd: str | None = None,
+    path: str = config.REDEEMS_LOG_PATH,
+) -> None:
+  """Appends every redeem event to a JSONL file for pattern & mismatch auditing."""
+  log_path = Path(path)
+  log_path.parent.mkdir(parents=True, exist_ok=True)
+  reward = event.get("reward") or {}
+  entry = {
+      "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+      "topic": event_topic,
+      "redemption_id": event.get("id", ""),
+      "status": (event.get("status") or "").lower(),
+      "user_name": event.get("user_name") or event.get("user_login") or "",
+      "user_id": str(event.get("user_id") or ""),
+      "reward_id": reward.get("id", ""),
+      "reward_title": reward.get("title") or "",
+      "cost": reward.get("cost"),
+      "user_input": event.get("user_input") or "",
+      "matched_rule": matched_rule,
+      "matched_pattern": matched_pattern,
+      "label": label,
+      "duration_seconds": duration_seconds,
+      "executed_cmd": executed_cmd,
+  }
+  try:
+    with log_path.open("a", encoding="utf-8") as f:
+      f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+  except Exception as e:
+    print(f"[REDEEM LOG ERROR] Failed to write {log_path}: {e}")
 
 def parse_duration_seconds(raw_duration: str | float | None) -> int:
     """Converts duration strings like '5', '5m', '30s', '1m30s' into total seconds."""
@@ -185,6 +224,18 @@ class RedeemConfig:
             f"and {len(self.triggers)} trigger pattern(s) from {self.path}."
         )
         return len(self.rewards), len(self.triggers)
+    def match_reward_and_trigger(
+        self, reward_title: str, user_input: str = ""
+    ) -> tuple[str | None, str | None]:
+        """Returns (matched_rule_title, matched_regex_pattern) for logging."""
+        key = reward_title.strip().lower()
+        matched_rule = key if key in self.rewards else None
+        matched_pattern = None
+        for pattern, _ in self.triggers:
+            if pattern.search(user_input or ""):
+                matched_pattern = pattern.pattern
+                break
+        return matched_rule, matched_pattern
 
     @staticmethod
     def _resolve_timer_settings(

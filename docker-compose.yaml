@@ -13,6 +13,7 @@ services:
       - ./bot_data.db:/app/bot_data.db
       - ./.env:/app/.env
       - ./redeems.yaml:/app/redeems.yaml
+      - ./logs:/app/logs
     logging:
       driver: "json-file"
       options:

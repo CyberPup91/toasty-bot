@@ -11,7 +11,7 @@ from bot.raids import (
     log_outgoing_raid_to_google_sheet,
     log_raid_to_google_sheet,
 )
-from bot.redeems import redeem_config
+from bot.redeems import log_redeem, redeem_config
 from bot.rewards import pause_startup_reward
 from bot.twitch_api import (
     get_current_stream,
@@ -131,6 +131,34 @@ async def handle_redemption_event(writer, event_topic: str, event: dict):
 
     elif event_topic == "update" and status in ("fulfilled", "canceled"):
         db.dequeue_redemption(redemption_id)
+
+    # Log every redeem (matched or unmatched) for later timer-label auditing
+    matched_rule, matched_pattern = redeem_config.match_reward_and_trigger(
+        reward_title, user_input
+    )
+    log_label = None
+    log_duration = None
+    if matched_rule and event_topic == "add" and status == "unfulfilled":
+        preview_for_log = await redeem_config.resolve_timer_preview(
+            reward_title=reward_title,
+            user_id=user_id,
+            user_name=user_name,
+            user_input=user_input,
+            broadcaster_id=config.BROADCASTER_USER_ID,
+        )
+        if preview_for_log:
+            _, _, log_label, log_duration = preview_for_log
+
+    log_redeem(
+        event_topic=event_topic,
+        event=event,
+        matched_rule=matched_rule,
+        matched_pattern=matched_pattern,
+        label=log_label,
+        duration_seconds=log_duration,
+        executed_cmd=cmd,
+    )
+
 
 
 async def stream_monitor_loop():

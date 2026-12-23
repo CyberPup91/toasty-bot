@@ -45,12 +45,15 @@ async def handle_command_logic(
     global _last_timer_usage_sent
 
     content = message_text.strip()
-    if not content.startswith("$"):
+    if not content.startswith(("$", "!")):
         return
 
-    parts = content[1:].split(" ")
-    cmd_trigger = parts[0].lower()
+    parts = content.split(" ")
+    raw_cmd = parts[0].lower()
     args = parts[1:]
+
+    # Keep "!" for !-prefixed custom commands; strip "$" for built-in & legacy $-commands
+    cmd_trigger = raw_cmd if raw_cmd.startswith("!") else raw_cmd[1:]
 
     # Allow $redeem as an alias for $reward
     if cmd_trigger == "redeem":
@@ -470,9 +473,11 @@ async def handle_command_logic(
             return
 
         await send_chat_as_bot("!raid", writer=writer)
-        await asyncio.sleep(3)
+        await asyncio.sleep(2)
         await send_chat_as_bot("!subraid", writer=writer)
-        await asyncio.sleep(3)
+        await asyncio.sleep(2)
+        await send_chat_as_bot("!raid2", writer=writer)
+        await asyncio.sleep(2)
 
         await send_raiders_message(writer, notify_if_empty=False)
         await send_discord_raiders_webhook()
@@ -639,7 +644,7 @@ async def handle_command_logic(
 
         if not args:
             await send_chat_as_bot(
-                "Usage: $cmd <add|edit|delete|list> <$cmdname> [response]",
+                "Usage: $cmd <add|edit|delete|list> <$cmdname|!cmdname> [response]",
                 writer=writer,
                 reply_fn=reply_fn,
             )
@@ -663,17 +668,32 @@ async def handle_command_logic(
         elif subaction in ["add", "edit"]:
             if len(args) < 3:
                 await send_chat_as_bot(
-                    "Usage: $cmd add $cmdname Response text here",
+                    "Usage: $cmd add <$cmdname|!cmdname> Response text here",
                     writer=writer,
                     reply_fn=reply_fn,
                 )
                 return
 
-            cmd_name = args[1].lower().lstrip("$").lstrip("!")
+            raw_name = args[1].lower()
+            if raw_name.startswith("!"):
+                # Keep the "!" prefix in SQLite so it doesn't collide with "$" commands
+                cmd_name = raw_name
+                if cmd_name in {"!time", "!timer", "!tl"}:
+                    await send_chat_as_bot(
+                        f"Cannot override reserved timer command {cmd_name}.",
+                        writer=writer,
+                        reply_fn=reply_fn,
+                    )
+                    return
+                display_name = cmd_name
+            else:
+                cmd_name = raw_name.lstrip("$")
+                display_name = f"${cmd_name}"
+
             response_text = " ".join(args[2:])
             db.upsert_custom_command(cmd_name, response_text)
             await send_chat_as_bot(
-                f"Command ${cmd_name} updated successfully!",
+                f"Command {display_name} updated successfully!",
                 writer=writer,
                 reply_fn=reply_fn,
             )
@@ -681,14 +701,25 @@ async def handle_command_logic(
         elif subaction in ["delete", "del", "remove"]:
             if len(args) < 2:
                 await send_chat_as_bot(
-                    "Usage: $cmd delete $cmdname", writer=writer, reply_fn=reply_fn
+                    "Usage: $cmd delete <$cmdname|!cmdname>",
+                    writer=writer,
+                    reply_fn=reply_fn,
                 )
                 return
 
-            cmd_name = args[1].lower().lstrip("$").lstrip("!")
+            raw_name = args[1].lower()
+            if raw_name.startswith("!"):
+                cmd_name = raw_name
+                display_name = cmd_name
+            else:
+                cmd_name = raw_name.lstrip("$")
+                display_name = f"${cmd_name}"
+
             db.delete_custom_command(cmd_name)
             await send_chat_as_bot(
-                f"Command ${cmd_name} deleted!", writer=writer, reply_fn=reply_fn
+                f"Command {display_name} deleted!",
+                writer=writer,
+                reply_fn=reply_fn,
             )
 
     # --------------------------------------------------------

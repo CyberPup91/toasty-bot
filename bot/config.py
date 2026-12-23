@@ -4,6 +4,7 @@ from dotenv import load_dotenv, set_key
 
 ENV_PATH = ".env"
 REDEEMS_CONFIG_PATH = os.getenv("REDEEMS_CONFIG_PATH") or "redeems.yaml"
+REDEEMS_LOG_PATH = os.getenv("REDEEMS_LOG_PATH") or "logs/redeems.jsonl"
 load_dotenv(ENV_PATH)
 
 CLIENT_ID = os.getenv("CLIENT_ID")
